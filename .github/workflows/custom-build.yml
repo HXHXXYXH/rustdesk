@@ -1,0 +1,636 @@
+name: Custom Build (Android arm64-v8a & Windows x64 + Auto Sync)
+
+on:
+  schedule:
+    # 每周日 UTC 02:00（北京时间 10:00）自动检查上游 rustdesk/rustdesk 是否有新 Release
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "源码来源：fork_master（当前 Fork 源码）或 upstream_release（拉取上游最新 Release 并打补丁）"
+        type: choice
+        default: fork_master
+        options:
+          - fork_master
+          - upstream_release
+      build_android:
+        description: "打包 Android arm64-v8a APK"
+        type: boolean
+        default: true
+      build_windows:
+        description: "打包 Windows x86_64 EXE"
+        type: boolean
+        default: true
+      allow_https_21114:
+        description: "可选 [E4]：允许 HTTPS API Server 保留 :21114 端口"
+        type: boolean
+        default: false
+      force_build:
+        description: "即使 Release 已存在也强制重新编译"
+        type: boolean
+        default: true
+
+concurrency:
+  group: custom-build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  resolve:
+    name: Resolve Source & Preflight Patch Check
+    runs-on: ubuntu-24.04
+    outputs:
+      should_build: ${{ steps.plan.outputs.should_build }}
+      build_android: ${{ steps.plan.outputs.build_android }}
+      build_windows: ${{ steps.plan.outputs.build_windows }}
+      allow_https_21114: ${{ steps.plan.outputs.allow_https_21114 }}
+      checkout_repo: ${{ steps.plan.outputs.checkout_repo }}
+      checkout_ref: ${{ steps.plan.outputs.checkout_ref }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      release_name: ${{ steps.plan.outputs.release_name }}
+      app_version: ${{ steps.meta.outputs.app_version }}
+      rust_version: ${{ steps.meta.outputs.rust_version }}
+      sciter_rust_version: ${{ steps.meta.outputs.sciter_rust_version }}
+      flutter_version: ${{ steps.meta.outputs.flutter_version }}
+      android_flutter_version: ${{ steps.meta.outputs.android_flutter_version }}
+      cargo_ndk_version: ${{ steps.meta.outputs.cargo_ndk_version }}
+      llvm_version: ${{ steps.meta.outputs.llvm_version }}
+      vcpkg_commit_id: ${{ steps.meta.outputs.vcpkg_commit_id }}
+      ndk_version: ${{ steps.meta.outputs.ndk_version }}
+      cargo_expand_version: ${{ steps.meta.outputs.cargo_expand_version }}
+      frb_version: ${{ steps.meta.outputs.frb_version }}
+      bridge_rust_version: ${{ steps.meta.outputs.bridge_rust_version }}
+      win_engine_sha256: ${{ steps.meta.outputs.win_engine_sha256 }}
+      usbmmidd_sha256: ${{ steps.meta.outputs.usbmmidd_sha256 }}
+      printer_driver_sha256: ${{ steps.meta.outputs.printer_driver_sha256 }}
+      printer_adapter_sha256: ${{ steps.meta.outputs.printer_adapter_sha256 }}
+      topmost_commit: ${{ steps.meta.outputs.topmost_commit }}
+    steps:
+      - name: Checkout fork scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Determine source & check existing Release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SOURCE: ${{ inputs.source || 'fork_master' }}
+          INPUT_ANDROID: ${{ inputs.build_android }}
+          INPUT_WINDOWS: ${{ inputs.build_windows }}
+          INPUT_ALLOW_21114: ${{ inputs.allow_https_21114 }}
+          INPUT_FORCE: ${{ inputs.force_build }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            MODE="upstream_release"
+            BUILD_ANDROID="true"
+            BUILD_WINDOWS="true"
+            ALLOW_21114="false"
+            FORCE_BUILD="false"
+          else
+            MODE="$INPUT_SOURCE"
+            BUILD_ANDROID="${INPUT_ANDROID:-true}"
+            BUILD_WINDOWS="${INPUT_WINDOWS:-true}"
+            ALLOW_21114="${INPUT_ALLOW_21114:-false}"
+            FORCE_BUILD="${INPUT_FORCE:-true}"
+          fi
+
+          echo "build_android=$BUILD_ANDROID" >> "$GITHUB_OUTPUT"
+          echo "build_windows=$BUILD_WINDOWS" >> "$GITHUB_OUTPUT"
+          echo "allow_https_21114=$ALLOW_21114" >> "$GITHUB_OUTPUT"
+
+          if [ "$MODE" = "upstream_release" ]; then
+            UPSTREAM_TAG=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              https://api.github.com/repos/rustdesk/rustdesk/releases/latest \
+              | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name',''))")
+            if [ -z "$UPSTREAM_TAG" ]; then
+              UPSTREAM_TAG=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/rustdesk/rustdesk/releases?per_page=5" \
+                | python3 -c "import sys,json; rs=[r for r in json.load(sys.stdin) if not r.get('draft') and r.get('tag_name')!='nightly']; print(rs[0]['tag_name'] if rs else '')")
+            fi
+            if [ -z "$UPSTREAM_TAG" ]; then
+              echo "::error::Failed to resolve upstream release tag"
+              exit 1
+            fi
+            REL_TAG="custom-${UPSTREAM_TAG}"
+            REL_NAME="RustDesk Custom (${UPSTREAM_TAG})"
+            echo "checkout_repo=rustdesk/rustdesk" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=${UPSTREAM_TAG}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${REL_TAG}" >> "$GITHUB_OUTPUT"
+            echo "release_name=${REL_NAME}" >> "$GITHUB_OUTPUT"
+
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/releases/tags/${REL_TAG}")
+            if [ "$HTTP_CODE" = "200" ] && [ "$FORCE_BUILD" != "true" ]; then
+              echo "Release ${REL_TAG} already exists; skipping build."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            VER=$(python3 custom/resolve_upstream.py --target-root . | awk -F= '$1=="app_version"{print $2}')
+            REL_TAG="custom-v${VER}"
+            REL_NAME="RustDesk Custom (Fork v${VER})"
+            echo "checkout_repo=${{ github.repository }}" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "release_tag=${REL_TAG}" >> "$GITHUB_OUTPUT"
+            echo "release_name=${REL_NAME}" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout target source for preflight verification
+        if: steps.plan.outputs.should_build == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.plan.outputs.checkout_repo }}
+          ref: ${{ steps.plan.outputs.checkout_ref }}
+          path: _target
+          persist-credentials: false
+
+      - name: Preflight patch check & parse toolchain metadata
+        id: meta
+        if: steps.plan.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALLOW_21114: ${{ steps.plan.outputs.allow_https_21114 }}
+          RELEASE_TAG: ${{ steps.plan.outputs.release_tag }}
+          CHECKOUT_REF: ${{ steps.plan.outputs.checkout_ref }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=""
+          if [ "$ALLOW_21114" = "true" ]; then
+            EXTRA_ARGS="--allow-https-21114"
+          fi
+
+          if ! python3 custom/apply_patches.py --root _target $EXTRA_ARGS; then
+            echo "::error::Custom patch failed on ${CHECKOUT_REF}!"
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              gh issue create \
+                --repo "${{ github.repository }}" \
+                --title "[Auto-Sync] 上游版本 ${CHECKOUT_REF} Patch 冲突，需要更新补丁" \
+                --body "定时同步检测到上游 \`rustdesk/rustdesk\` 新版本 \`${CHECKOUT_REF}\`，但 \`custom/apply_patches.py\` 应用失败。请查看本次 Actions Run 日志并更新补丁脚本：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+            fi
+            exit 1
+          fi
+
+          python3 custom/resolve_upstream.py --target-root _target --github-output "$GITHUB_OUTPUT"
+
+  generate-bridge:
+    name: Generate Flutter-Rust Bridge
+    needs: [resolve]
+    if: needs.resolve.outputs.should_build == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout target source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.resolve.outputs.checkout_repo }}
+          ref: ${{ needs.resolve.outputs.checkout_ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout fork custom scripts
+        uses: actions/checkout@v4
+        with:
+          path: _custom_repo
+          sparse-checkout: custom
+          persist-credentials: false
+
+      - name: Apply custom patches
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ needs.resolve.outputs.allow_https_21114 }}" = "true" ]; then
+            EXTRA_ARGS="--allow-https-21114"
+          fi
+          python3 _custom_repo/custom/apply_patches.py --root . $EXTRA_ARGS
+          rm -rf _custom_repo
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ca-certificates clang cmake curl gcc git g++ \
+            libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.resolve.outputs.bridge_rust_version }}
+          targets: x86_64-unknown-linux-gnu
+          components: "rustfmt"
+
+      - name: Install Flutter 3.22.3 for bridge codegen
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: "3.22.3"
+          cache: true
+
+      - name: Install flutter_rust_bridge_codegen & run codegen
+        shell: bash
+        run: |
+          cargo install cargo-expand --version ${{ needs.resolve.outputs.cargo_expand_version }} --locked
+          cargo install flutter_rust_bridge_codegen --version ${{ needs.resolve.outputs.frb_version }} --features "uuid" --locked
+          if [ -f .github/patches/flutter_3.22_bridge_pubspec.lock.diff ]; then
+            sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+            git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          fi
+          pushd flutter && flutter pub get --enforce-lockfile && popd
+          ~/.cargo/bin/flutter_rust_bridge_codegen \
+            --rust-input ./src/flutter_ffi.rs \
+            --dart-output ./flutter/lib/generated_bridge.dart \
+            --c-output ./flutter/macos/Runner/bridge_generated.h
+          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+
+      - name: Upload bridge-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-artifact
+          path: |
+            ./src/bridge_generated.rs
+            ./src/bridge_generated.io.rs
+            ./flutter/lib/generated_bridge.dart
+            ./flutter/lib/generated_bridge.freezed.dart
+            ./flutter/macos/Runner/bridge_generated.h
+            ./flutter/ios/Runner/bridge_generated.h
+
+  build-topmost-x64:
+    name: Build WindowInjection.dll (x64)
+    needs: [resolve]
+    if: needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.build_windows == 'true'
+    runs-on: windows-2022
+    steps:
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Clone & build RustDeskTempTopMostWindow
+        run: |
+          git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow RustDeskTempTopMostWindow
+          cd RustDeskTempTopMostWindow
+          git checkout ${{ needs.resolve.outputs.topmost_commit }}
+          msbuild WindowInjection/WindowInjection.vcxproj -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
+
+      - name: Upload topmostwindow-artifacts-x64
+        uses: actions/upload-artifact@v4
+        with:
+          name: topmostwindow-artifacts-x64
+          path: RustDeskTempTopMostWindow/WindowInjection/x64/Release/WindowInjection.dll
+
+  build-android-arm64:
+    name: Build Android APK (arm64-v8a)
+    needs: [resolve, generate-bridge]
+    if: needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.build_android == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      HAS_ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY != '' }}
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake curl gcc-multilib git g++ g++-multilib \
+            libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev \
+            libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libgtk-3-dev libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev nasm ninja-build \
+            openjdk-17-jdk-headless pkg-config tree wget
+
+      - name: Checkout target source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.resolve.outputs.checkout_repo }}
+          ref: ${{ needs.resolve.outputs.checkout_ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout fork custom scripts
+        uses: actions/checkout@v4
+        with:
+          path: _custom_repo
+          sparse-checkout: custom
+          persist-credentials: false
+
+      - name: Apply custom patches
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ needs.resolve.outputs.allow_https_21114 }}" = "true" ]; then
+            EXTRA_ARGS="--allow-https-21114"
+          fi
+          python3 _custom_repo/custom/apply_patches.py --root . $EXTRA_ARGS
+          rm -rf _custom_repo
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ needs.resolve.outputs.android_flutter_version }}
+
+      - name: Patch Flutter if applicable
+        shell: bash
+        run: |
+          if [ "${{ needs.resolve.outputs.android_flutter_version }}" = "3.24.5" ] && [ -f .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff ]; then
+            cd $(dirname $(dirname $(which flutter)))
+            git apply "${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          fi
+
+      - name: Get Flutter packages
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: ${{ needs.resolve.outputs.ndk_version }}
+          add-to-path: true
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ needs.resolve.outputs.vcpkg_commit_id }}
+
+      - name: Install Android vcpkg dependencies (arm64-v8a)
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+          VCPKG_BINARY_SOURCES: clear
+        run: ./flutter/build_android_deps.sh "arm64-v8a"
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.resolve.outputs.rust_version }}
+          components: "rustfmt"
+
+      - name: Build librustdesk.so (aarch64-linux-android)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version ${{ needs.resolve.outputs.cargo_ndk_version }} --locked
+          ./flutter/ndk_arm64.sh
+          mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
+          cp ./target/aarch64-linux-android/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
+
+      - name: Build Android APK (arm64-v8a)
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: |
+          export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          cp "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" ./flutter/android/app/src/main/jniLibs/arm64-v8a/
+          pushd flutter
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          popd
+          mkdir -p signed-apk
+          mv flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "signed-apk/rustdesk-${VERSION}-custom-arm64-v8a.apk"
+
+      - name: Setup Android build-tools version
+        if: env.HAS_ANDROID_SIGNING_KEY == 'true'
+        shell: bash
+        run: |
+          BUILD_TOOL_VERSION=$(ls /usr/local/lib/android/sdk/build-tools/ | tail -n 1)
+          echo "ANDROID_SIGN_TOOL_VERSION=$BUILD_TOOL_VERSION" >> "$GITHUB_ENV"
+
+      - name: Optional Release Sign APK (when ANDROID_SIGNING_KEY secret is set)
+        if: env.HAS_ANDROID_SIGNING_KEY == 'true'
+        id: sign-rustdesk
+        uses: r0adkll/sign-android-release@v1
+        with:
+          releaseDirectory: ./signed-apk
+          signingKeyBase64: ${{ secrets.ANDROID_SIGNING_KEY }}
+          alias: ${{ secrets.ANDROID_ALIAS }}
+          keyStorePassword: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        env:
+          BUILD_TOOLS_VERSION: ${{ env.ANDROID_SIGN_TOOL_VERSION }}
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-arm64
+          path: signed-apk/*.apk
+
+  build-windows-x64:
+    name: Build Windows EXE (x86_64)
+    needs: [resolve, generate-bridge, build-topmost-x64]
+    if: needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.build_windows == 'true'
+    runs-on: windows-2022
+    steps:
+      - name: Checkout target source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.resolve.outputs.checkout_repo }}
+          ref: ${{ needs.resolve.outputs.checkout_ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout fork custom scripts
+        uses: actions/checkout@v4
+        with:
+          path: _custom_repo
+          sparse-checkout: custom
+          persist-credentials: false
+
+      - name: Apply custom patches
+        shell: bash
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ needs.resolve.outputs.allow_https_21114 }}" = "true" ]; then
+            EXTRA_ARGS="--allow-https-21114"
+          fi
+          python3 _custom_repo/custom/apply_patches.py --root . $EXTRA_ARGS
+          rm -rf _custom_repo
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ needs.resolve.outputs.llvm_version }}
+
+      - name: Ensure unzip is available
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+            echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install Flutter
+        id: flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ needs.resolve.outputs.flutter_version }}
+          architecture: x64
+
+      - name: Replace engine with RustDesk custom Windows Flutter engine
+        run: |
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne '${{ needs.resolve.outputs.win_engine_sha256 }}') {
+            throw 'windows-x64-release.zip: SHA-256 mismatch'
+          }
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          $flutterRoot = Split-Path (Split-Path (Get-Command flutter).Source)
+          mv -Force windows-x64-release/* "$flutterRoot/bin/cache/artifacts/engine/windows-x64-release/"
+
+      - name: Patch Flutter if applicable
+        shell: bash
+        run: |
+          if [ "${{ needs.resolve.outputs.flutter_version }}" = "3.24.5" ] && [ -f .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff ]; then
+            cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff "$(dirname "$(dirname "$(which flutter)")")"
+            cd "$(dirname "$(dirname "$(which flutter)")")"
+            git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+
+      - name: Get Flutter packages
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.resolve.outputs.sciter_rust_version }}
+          targets: x86_64-pc-windows-msvc
+          components: "rustfmt"
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ needs.resolve.outputs.vcpkg_commit_id }}
+
+      - name: Install Windows vcpkg dependencies (x64-windows-static)
+        shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+          VCPKG_BINARY_SOURCES: clear
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Build RustDesk Windows Flutter release
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+
+          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '${{ needs.resolve.outputs.usbmmidd_sha256 }}') {
+            throw 'usbmmidd_v2.zip: SHA-256 mismatch'
+          }
+          Expand-Archive usbmmidd_v2.zip -DestinationPath .
+          Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+          mv -Force .\usbmmidd_v2 ./rustdesk
+
+          try {
+            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
+            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
+            $h1 = (Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256).Hash
+            $h2 = (Get-FileHash -Path printer_driver_adapter.zip -Algorithm SHA256).Hash
+            if ($h1 -eq '${{ needs.resolve.outputs.printer_driver_sha256 }}' -and $h2 -eq '${{ needs.resolve.outputs.printer_adapter_sha256 }}') {
+              Expand-Archive rustdesk_printer_driver_v4-1.4.zip -DestinationPath .
+              mkdir ./rustdesk/drivers
+              mv -Force .\rustdesk_printer_driver_v4-1.4 ./rustdesk/drivers/RustDeskPrinterDriver
+              Expand-Archive printer_driver_adapter.zip -DestinationPath .
+              mv -Force .\printer_driver_adapter.dll ./rustdesk
+            }
+          } catch {
+            Write-Host "Ignore optional printer driver error."
+          }
+
+      - name: Copy Runner.res
+        continue-on-error: true
+        shell: bash
+        run: |
+          runner_res=$(find . -name "Runner.res" | head -n 1)
+          if [ -n "$runner_res" ]; then
+            cp "$runner_res" ./libs/portable/Runner.res
+          fi
+
+      - name: Download WindowInjection.dll
+        uses: actions/download-artifact@v4
+        with:
+          name: topmostwindow-artifacts-x64
+          path: ./rustdesk
+
+      - name: Pack standalone Windows x86_64 EXE
+        shell: bash
+        env:
+          VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: |
+          sed -i '/dpiAware/d' res/manifest.xml
+          pushd ./libs/portable
+          pip3 install -r requirements.txt
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          popd
+          mkdir -p ./SignOutput
+          mv ./target/release/rustdesk-portable-packer.exe "./SignOutput/rustdesk-${VERSION}-custom-x86_64.exe"
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: ./SignOutput/rustdesk-*.exe
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [resolve, build-android-arm64, build-windows-x64]
+    if: >-
+      always() &&
+      needs.resolve.outputs.should_build == 'true' &&
+      (needs.build-android-arm64.result == 'success' || needs.build-windows-x64.result == 'success')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: List Release files
+        run: ls -lh dist
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve.outputs.release_tag }}
+          name: ${{ needs.resolve.outputs.release_name }}
+          prerelease: false
+          files: |
+            dist/*
