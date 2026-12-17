@@ -2516,6 +2516,15 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    {
+        let mut defaults = config::DEFAULT_DISPLAY_SETTINGS.write().unwrap();
+        defaults
+            .entry("lock_after_session_end".to_owned())
+            .or_insert_with(|| "Y".to_owned());
+        defaults
+            .entry("lock-after-session-end".to_owned())
+            .or_insert_with(|| "Y".to_owned());
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

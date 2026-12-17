@@ -397,6 +397,47 @@ jobs:
           mkdir -p ./flutter/android/app/src/main/jniLibs/arm64-v8a
           cp ./target/aarch64-linux-android/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('flutter/android/**/*.gradle*', 'flutter/pubspec.lock') }}
+          restore-keys: |
+            gradle-android-
+
+      - name: Configure Gradle Maven Central mirror (avoid HTTP 429 rate limits)
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle <<'EOF'
+          import java.net.URI
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def GOOGLE_MAVEN_CENTRAL = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def replaceMavenCentral = { repos ->
+            if (repos == null) return
+            repos.all { repo ->
+              if (repo instanceof MavenArtifactRepository) {
+                def url = repo.url?.toString()
+                if (url != null && (url.contains("repo.maven.apache.org/maven2") || url.contains("repo1.maven.org/maven2"))) {
+                  repo.url = URI.create(GOOGLE_MAVEN_CENTRAL)
+                }
+              }
+            }
+          }
+          beforeSettings { settings ->
+            try { replaceMavenCentral(settings.buildscript.repositories) } catch (Throwable ignored) {}
+            try { replaceMavenCentral(settings.pluginManagement.repositories) } catch (Throwable ignored) {}
+            try { replaceMavenCentral(settings.dependencyResolutionManagement.repositories) } catch (Throwable ignored) {}
+          }
+          allprojects { proj ->
+            replaceMavenCentral(proj.buildscript.repositories)
+            replaceMavenCentral(proj.repositories)
+          }
+          EOF
+
       - name: Build Android APK (arm64-v8a)
         shell: bash
         env:
@@ -409,7 +450,16 @@ jobs:
           sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
           cp "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" ./flutter/android/app/src/main/jniLibs/arm64-v8a/
           pushd flutter
-          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          for attempt in 1 2 3; do
+            echo "=== Android APK build attempt ${attempt}/3 ==="
+            if flutter build apk --release --target-platform android-arm64 --split-per-abi; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 15
+          done
           popd
           mkdir -p signed-apk
           mv flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "signed-apk/rustdesk-${VERSION}-custom-arm64-v8a.apk"

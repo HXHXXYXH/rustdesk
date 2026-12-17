@@ -416,6 +416,10 @@ pub struct Connection<'a> {
         String,
         hbb_common::tokio::sync::oneshot::Receiver<ResultType<Option<u32>>>,
     )>,
+    #[cfg(windows)]
+    auto_privacy_pending: bool,
+    #[cfg(windows)]
+    auto_privacy_attempts: u8,
     control_permissions: Option<ControlPermissions>,
     last_test_delay: Option<Instant>,
     network_delay: u32,
@@ -656,10 +660,14 @@ impl Connection<'_> {
             privacy_mode: Self::permission(keys::OPTION_ENABLE_PRIVACY_MODE, &control_permissions),
             #[cfg(windows)]
             privacy_preparation: None,
+            #[cfg(windows)]
+            auto_privacy_pending: true,
+            #[cfg(windows)]
+            auto_privacy_attempts: 0,
             control_permissions,
             last_test_delay: None,
             network_delay: 0,
-            lock_after_session_end: false,
+            lock_after_session_end: true,
             show_remote_cursor: false,
             follow_remote_cursor: false,
             follow_remote_window: false,
@@ -1160,7 +1168,7 @@ impl Connection<'_> {
                         }
                     }
                     if let Err(err) = conn.stream.send(&value as &Message).await {
-                        conn.on_close(&err.to_string(), false).await;
+                        conn.on_close(&err.to_string(), true).await;
                         break;
                     }
                 },
@@ -1221,7 +1229,7 @@ impl Connection<'_> {
 
                     let msg: &Message = &msg;
                     if let Err(err) = conn.stream.send(msg).await {
-                        conn.on_close(&err.to_string(), false).await;
+                        conn.on_close(&err.to_string(), true).await;
                         break;
                     }
                 },
@@ -1263,6 +1271,30 @@ impl Connection<'_> {
                     if let Some((impl_key, _)) = conn.privacy_preparation.as_ref() {
                         let impl_key = impl_key.clone();
                         conn.turn_on_privacy(impl_key).await;
+                    }
+                    #[cfg(windows)]
+                    if conn.auto_privacy_pending
+                        && conn.privacy_preparation.is_none()
+                        && conn.is_authed_remote_conn()
+                        && conn.keyboard
+                        && !conn.disable_keyboard
+                        && conn.privacy_mode
+                        && privacy_mode::is_privacy_mode_supported()
+                        && !crate::platform::windows::is_logon_screen()
+                    {
+                        if privacy_mode::is_in_privacy_mode() {
+                            conn.auto_privacy_pending = false;
+                        } else if conn.auto_privacy_attempts < 3 {
+                            conn.auto_privacy_attempts += 1;
+                            let impl_key = privacy_mode::get_cur_impl_key()
+                                .unwrap_or_else(|| privacy_mode::DEFAULT_PRIVACY_MODE_IMPL.clone());
+                            conn.turn_on_privacy(impl_key).await;
+                            if privacy_mode::is_in_privacy_mode() || conn.auto_privacy_attempts >= 3 {
+                                conn.auto_privacy_pending = false;
+                            }
+                        } else {
+                            conn.auto_privacy_pending = false;
+                        }
                     }
                     raii::AuthedConnID::check_wake_lock_on_setting_changed();
                     if let Some((instant, minute)) = conn.auto_disconnect_timer.as_ref() {
@@ -1318,6 +1350,9 @@ impl Connection<'_> {
             conn.try_empty_file_clipboard();
         }
 
+        if !conn.closed && conn.is_authed_remote_conn() {
+            conn.on_close("End", true).await;
+        }
         if let Some(video_privacy_conn_id) = privacy_mode::get_privacy_mode_conn_id() {
             if video_privacy_conn_id == id {
                 let _ = Self::turn_off_privacy_to_msg(id, String::new());
@@ -4995,6 +5030,10 @@ impl Connection<'_> {
     }
 
     async fn toggle_privacy_mode(&mut self, t: TogglePrivacyMode) {
+        #[cfg(windows)]
+        {
+            self.auto_privacy_pending = false;
+        }
         if t.on {
             self.turn_on_privacy(t.impl_key).await;
         } else {
@@ -5568,13 +5607,25 @@ impl Connection<'_> {
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
         if lock
             && self.lock_after_session_end
+            && self.is_authed_remote_conn()
             && self.keyboard
+            && !self.disable_keyboard
             && !raii::AuthedConnID::session_reconnected(self.inner.id(), &self.session_key())
         {
             #[cfg(target_os = "macos")]
             privacy_mode::macos::turn_off_before_lock(self.inner.id());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            lock_screen().await;
+            {
+                lock_screen().await;
+                #[cfg(windows)]
+                if privacy_mode::is_in_privacy_mode() {
+                    sleep(0.35).await;
+                }
+            }
+            #[cfg(target_os = "android")]
+            {
+                let _ = scrap::android::call_main_service_set_by_name("lock_screen", None, None);
+            }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let data = if self.chat_unanswered || self.file_transferred && cfg!(feature = "flutter") {

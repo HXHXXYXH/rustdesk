@@ -1,182 +1,284 @@
-<p align="center">
-  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
-  <a href="#raw-steps-to-build">Build</a> •
-  <a href="#how-to-build-with-docker">Docker</a> •
-  <a href="#file-structure">Structure</a> •
-  <a href="#screenshots">Screenshots</a><br>
-  [<a href="docs/README-UA.md">Українська</a>] | [<a href="docs/README-CS.md">česky</a>] | [<a href="docs/README-ZH.md">中文</a>] | [<a href="docs/README-HU.md">Magyar</a>] | [<a href="docs/README-ES.md">Español</a>] | [<a href="docs/README-FA.md">فارسی</a>] | [<a href="docs/README-FR.md">Français</a>] | [<a href="docs/README-DE.md">Deutsch</a>] | [<a href="docs/README-PL.md">Polski</a>] | [<a href="docs/README-ID.md">Indonesian</a>] | [<a href="docs/README-FI.md">Suomi</a>] | [<a href="docs/README-ML.md">മലയാളം</a>] | [<a href="docs/README-BN.md">বাংলা</a>] | [<a href="docs/README-JP.md">日本語</a>] | [<a href="docs/README-NL.md">Nederlands</a>] | [<a href="docs/README-IT.md">Italiano</a>] | [<a href="docs/README-RU.md">Русский</a>] | [<a href="docs/README-PTPT.md">Português (Portugal)</a>] | [<a href="docs/README-PTBR.md">Português (Brasil)</a>] | [<a href="docs/README-EO.md">Esperanto</a>] | [<a href="docs/README-KR.md">한국어</a>] | [<a href="docs/README-AR.md">العربي</a>] | [<a href="docs/README-VN.md">Tiếng Việt</a>] | [<a href="docs/README-DA.md">Dansk</a>] | [<a href="docs/README-GR.md">Ελληνικά</a>] | [<a href="docs/README-TR.md">Türkçe</a>] | [<a href="docs/README-NO.md">Norsk</a>] | [<a href="docs/README-RO.md">Română</a>] | [<a href="docs/README-KA.md">ქართული</a>]<br>
-  <b>We need your help to translate this README, <a href="https://github.com/rustdesk/rustdesk/tree/master/src/lang">RustDesk UI</a> and <a href="https://github.com/rustdesk/doc.rustdesk.com">RustDesk Doc</a> to your native language</b>
-</p>
+# RustDesk 校园场景自建定制版 & 全链路系统部署教程
 
-> [!Caution]
-> **Misuse Disclaimer:** <br>
-> The developers of RustDesk do not condone or support any unethical or illegal use of this software. Misuse, such as unauthorized access, control or invasion of privacy, is strictly against our guidelines. The authors are not responsible for any misuse of the application.
+> 本仓库 Fork 自开源项目 [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)（遵循 AGPL-3.0 协议），面向**高校校园网长期异地远程控制家中 Windows PC + Android 手机 + QNAP NAS** 的真实场景，提供**轻量化源码定制、GitHub Actions 自动云端 Build、自建加密中继服务器、校园网 Split Tunnel 安全回连、跨学期无人值守防失联，以及 NAS 单卷零额外存储多用户共享**的完整落地方案。
+>
+> **快捷入口**：[Releases 安装包下载](../../releases) · [Actions 云端构建流水线](../../actions/workflows/custom-build.yml) · [补丁脚本 `custom/apply_patches.py`](custom/apply_patches.py) · [上游原版中文说明](docs/README-ZH.md)
 
+> [!CAUTION]
+> **合规与免责声明（Misuse Disclaimer）**：本定制版仅用于个人合法设备的自建远控与学习研究，严格保留 RustDesk 原版全部防暴力破解、未认证连接上限与防远程篡改配置等核心安全机制。严禁将本软件用于任何未经授权的远程访问或违法用途。
 
-Chat with us: [Discord](https://discord.gg/nDceKgxnkV) | [Twitter](https://twitter.com/rustdesk) | [Reddit](https://www.reddit.com/r/rustdesk) | [YouTube](https://www.youtube.com/@rustdesk)
+---
 
-[![RustDesk Server Pro](https://img.shields.io/badge/RustDesk%20Server%20Pro-Advanced%20Features-blue)](https://rustdesk.com/pricing.html)
+## 0. 校园场景核心痛点与系统全景架构
 
-Yet another remote desktop solution, written in Rust. Works out of the box with no configuration required. You have full control of your data, with no concerns about security. You can use our rendezvous/relay server, [set up your own](https://rustdesk.com/server), or [write your own rendezvous/relay server](https://github.com/rustdesk/rustdesk-server-demo).
+在大学宿舍、图书馆、实验室或教学楼长期远程使用家中电脑、手机与 NAS 时，通常会同时撞上 5 个现实难题：
 
-![image](https://user-images.githubusercontent.com/71636191/171661982-430285f0-2e12-4b1d-9957-4a58e375304d.png)
+1. **官方公共服务器地区限制**：使用默认客户端输入 9 位 ID 连安卓手机（哪怕在同一局域网 Wi-Fi 下），客户端仍会先向默认官方服务器 `rs-ny.rustdesk.com` 发起查询，进而触发「你的国家不支持手机远控」，跨网直连也极易超时丢包。
+2. **手机被控交互繁琐**：官方 Android 客户端每次启动服务都会强制弹出 12 秒防诈骗倒计时弹窗及多步引导框；Windows 端在开源自建服务器下默认隐藏了 `hide_cm`（隐藏连接管理窗口）选项。
+3. **校园网网络环境复杂**：校园网存在认证门户、内网教务/知网访问需求、以及部分教学楼/机房对 UDP 限速或封锁；如果直接连全局 VPN，就会打不开校园内网与知网。
+4. **无额外收验证码设备 + 公共 Wi-Fi 安全风险**：在校园没有备用手机收短信 OTP，又不敢把家里 NAS 后台、RDP 或远控端口裸露在公网。
+5. **跨学期无人值守 & 家庭 NAS 多人共用**：一个学期不回家，家中电脑或安卓手机一旦休眠/断电/掉权限就彻底失联；同时家里 NAS 既有个人核心资料，又需要零额外磁盘占用共享给家人与客厅电视。
 
-RustDesk welcomes contribution from everyone. See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for help getting started.
+### 整套系统拓扑架构图
 
-[**FAQ**](https://github.com/rustdesk/rustdesk/wiki/FAQ)
+```mermaid
+flowchart TD
+    subgraph Campus["校园端（宿舍 / 图书馆 / 教学楼 / 5G 热点）"]
+        C1["轻薄本 / 平板 / 手机\nWireGuard Split Tunnel + RustDesk 定制客户端"]
+        C2["校园内网直连流量\n教务系统 / 知网 / 图书馆（不绕家宽）"]
+        C1 -->|"校园网本地路由直出"| C2
+    end
 
-[**BINARY DOWNLOAD**](https://github.com/rustdesk/rustdesk/releases)
+    subgraph Cloud["GitHub Cloud（自动化运维）"]
+        GHA["GitHub Actions: custom-build.yml\n每周日自动同步上游 + Patch + 云编译 APK & EXE"]
+        REL["GitHub Releases\narm64-v8a APK + x86_64 EXE"]
+        GHA --> REL
+    end
 
-[**NIGHTLY BUILD**](https://github.com/rustdesk/rustdesk/releases/tag/nightly)
+    subgraph HomeNet["家庭网络（家宽公网 IP + DDNS + 免费 Let's Encrypt SSL）"]
+        R["家庭主路由器\n仅开放 1 个高位 UDP 端口（Silent Drop 隐身）"]
+        subgraph NAS["QNAP NAS（DockerData 独立卷 + DataVol1 业务卷）"]
+            WG["QVPN Service: WireGuard Server\nPrivate Key + Preshared Key 双密钥认证"]
+            RD["Docker: rustdesk-hbbs + rustdesk-hbbr\n强制 -k _ Ed25519 公私钥校验"]
+            VOL1["1 卷零额外占用共享架构\n个人完全体 -> 只读 Bind Mount -> 普通用户 / 客厅 TV"]
+        end
+        PC["家中 Windows 高性能台式机\nBIOS 来电自启 + WoL + Service 模式 + 内网 RDP"]
+        AND["家中 Android 备用机\nUSB 常连 PC 供电 + PROJECT_MEDIA + scrcpy 兜底"]
+        TV["客厅智能电视（局域网只读播放）\nSMB ABE 隐藏隔离，仅可见影视目录"]
+    end
 
-[<img src="https://f-droid.org/badge/get-it-on.png"
-    alt="Get it on F-Droid"
-    height="80">](https://f-droid.org/en/packages/com.carriez.flutter_hbb)
-[<img src="https://flathub.org/api/badge?svg&locale=en"
-    alt="Get it on Flathub"
-    height="80">](https://flathub.org/apps/com.rustdesk.RustDesk)
-
-## Dependencies
-
-Desktop versions use Flutter or Sciter (deprecated) for GUI. This tutorial is for Sciter only, since it is easier and more friendly to start. Check out our [CI](https://github.com/rustdesk/rustdesk/blob/master/.github/workflows/flutter-build.yml) for building the Flutter version.
-
-Please download Sciter dynamic library yourself.
-
-[Windows](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.win/x64/sciter.dll) |
-[Linux](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.lnx/x64/libsciter-gtk.so) |
-[macOS](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.osx/libsciter.dylib)
-
-## Raw Steps to build
-
-- Prepare your Rust development env and C++ build env
-
-- Install [vcpkg](https://github.com/microsoft/vcpkg), and set `VCPKG_ROOT` env variable correctly
-
-  - Windows: vcpkg install libvpx:x64-windows-static libyuv:x64-windows-static opus:x64-windows-static aom:x64-windows-static
-  - Linux/macOS: vcpkg install libvpx libyuv opus aom
-
-- run `cargo run`
-
-## [Build](https://rustdesk.com/docs/en/dev/build/)
-
-## How to Build on Linux
-
-### Ubuntu 18 (Debian 10)
-
-```sh
-sudo apt install -y zip g++ gcc git curl wget nasm yasm libgtk-3-dev clang libxcb-randr0-dev libxdo-dev \
-        libxfixes-dev libxcb-shape0-dev libxcb-xfixes0-dev libasound2-dev libpulse-dev cmake make \
-        libclang-dev ninja-build libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+    C1 ==>|"仅家庭网段流量走 ChaCha20 加密隧道\nDDNS:51888/UDP"| R
+    R ==>|"Port Forwarding 1 条 UDP 规则"| WG
+    WG -->|"进入家庭 LAN 192.168.x.0/24"| RD
+    WG -->|"内网直连 SMB / 文件访问"| VOL1
+    RD -->|"Ed25519 + NaCl 端到端加密远控"| PC
+    RD -->|"彻底告别国家不支持限制"| AND
+    PC <-->|"USB 有线供电 + ADB / scrcpy 应急救回"| AND
+    VOL1 -->|"局域网 SMB 只读播放（0 额外空间）"| TV
+    REL -.->|"下载更新定制客户端"| C1
+    REL -.->|"下载更新定制客户端"| PC
+    REL -.->|"下载更新定制客户端"| AND
 ```
 
-### openSUSE Tumbleweed
+---
 
-```sh
-sudo zypper install gcc-c++ git curl wget nasm yasm gcc gtk3-devel clang libxcb-devel libXfixes-devel cmake alsa-lib-devel gstreamer-devel gstreamer-plugins-base-devel xdotool-devel
+## 1. 原理解析与本 Fork 源码改动清单
+
+### 为什么原版提示「你的国家不支持手机远控」？
+审计全仓库源码及子模块 `libs/hbb_common` 可确认：**客户端本地源码中不存在任何国家/地区检测代码**。真正的触发链路在 `libs/hbb_common/src/config.rs` 中写死了默认官方公共服务器 `rs-ny.rustdesk.com`；只要使用 9 位数字 ID 连接，即使双方在同一局域网，客户端仍会向官方服务器发握手请求，由官方服务端按出口 IP 下发 `PunchHoleResponse.other_failure` 拒绝连接。**部署自建 `hbbs` + `hbbr`（或在局域网/VPN 内使用 Direct IP Access）即可从根本上解除该限制，同时解锁高码率（最高 2000%）与高帧率（最高 120 FPS）。**
+
+### 本仓库源码定制明细（由 `custom/apply_patches.py` 幂等维护）
+
+| 编号 | 修改目标 | 涉及源码文件 | 生效效果 |
+|---|---|---|---|
+| **B1** | 移除 Android 12s 防诈骗倒计时弹窗 | `flutter/lib/mobile/pages/server_page.dart` | 点击 `Start service` 或切换 `Screen Capture` 时直接启动，不再弹出 12 秒锁定的 Scam Warning Dialog。 |
+| **B2** | 精简 Android 服务启动多步引导弹窗 | `flutter/lib/models/server_model.dart` | 跳过冗余日志目录提示与文件传输引导向导，直接申请必要权限并启动服务（仍可在 Permissions 页按需修改共享路径）。 |
+| **E2** | 解锁 Desktop `hide_cm`（隐藏连接管理窗口） | `src/ipc.rs`、`flutter/lib/desktop/pages/desktop_setting_page.dart`、`flutter/lib/models/server_model.dart` | 解除开源自建 Server 下 `hide_cm` 仅限 Pro/Custom Client 的判断，并在桌面端 `Settings → Security` 重新显示勾选框（配合固定密码生效）。 |
+| **P1** | Windows 远控自动启用防偷窥隐私黑屏 + 锁本地键鼠 | `src/server/connection.rs` | 远控接入并解锁 Windows 桌面后（1 秒内自动触发，支持从锁屏解码切换至桌面时最多 3 次自动重试），自动拉起原生 Privacy Mode 1（`WDA_EXCLUDEFROMCAPTURE` 全黑置顶遮罩 + `WH_KEYBOARD_LL`/`WH_MOUSE_LL` 底层拦截本地物理鼠标键盘）：**物理显示器全黑且本地键鼠失效，远端控制画面 100% 清晰流畅**。控制端工具栏可随时手动临时关闭，被控端关闭 `Enable privacy mode` 权限则自动尊重不启用。 |
+| **P2** | 全平台默认开启断开自动锁屏 + Windows 零闪屏锁屏时序 | `src/server/connection.rs`、`src/common.rs` | 被控端与控制端默认开启 `Lock after session end`（工具栏仍可单次取消勾选）；仅对交互式远控会话生效（文件传输/端口转发/纯观看模式不误锁）；不仅涵盖正常断开与超时，**连校园 Wi-Fi 突然中断或直接合盖导致的视频/消息发送异常也会自动锁屏**；Windows 端强制采用 **先锁屏 + 保持黑屏遮罩 350ms → 再撤掉遮罩** 顺序，实现 **黑屏 → Windows 锁屏界面 零桌面闪屏切换**。 |
+| **P3** | Android 远控结束自动锁屏熄屏（API 28+） | `src/server/connection.rs`、`MainService.kt`、`flutter/lib/common/widgets/toolbar.dart` | 补齐原版 RustDesk 在 Android 端跳过 `lock_screen()` 的短板：断开远控时自动通过已开启的无障碍服务调用系统 `GLOBAL_ACTION_LOCK_SCREEN` 立即锁屏并熄屏，同时在控制端工具栏放开 Android 设备的 `Lock after session end` 开关（无需额外权限）。 |
+| **E4（可选）** | 允许 HTTPS API 保留 `:21114` 端口 | `custom/apply_patches.py --allow-https-21114` | **默认关闭**；仅当你自建 HTTPS API 且必须使用 `21114` 端口时，在手动触发 Workflow 时勾选开启即可。 |
+| **安全保留** | 防暴力破解 Rate Limit、未认证连接上限、防远程篡改 Settings、官方更新检查 | 保持原版未修改 | 确保个人自建客户端不降低任何原版抗攻击能力。 |
+
+> [!NOTE]
+> **关于「远控期间被控端保持锁屏/防偷窥」的操作系统原理说明**：
+> - **Windows 端（P1 + P2）**：Windows 内核不允许在 `Winlogon` 锁屏界面里直接运行交互式桌面应用，因此行业唯一完美解即 **Privacy Mode（隐私黑屏 + 屏蔽本地物理键鼠）**。本定制版在检测到你解锁 Windows 锁屏进入桌面后自动无感开启黑屏遮罩并封锁本地键鼠，操控结束后先锁屏再撤黑幕，家里旁边有人经过时既看不到画面也动不了鼠标键盘。
+> - **Android 端（P3 + `scrcpy` 进阶技巧）**：Android 系统的 `MediaProjection` 录屏直接采集物理合成帧，系统 API 没有类似 Windows `WDA_EXCLUDEFROMCAPTURE` 的“本地黑屏但远端可见”机制。本定制版已实现 **操控结束瞬间自动锁屏熄屏（P3）**；若希望**操控期间手机物理屏幕也完全黑屏**，建议从家中 Windows PC 通过 USB 运行 `scrcpy --turn-screen-off --stay-awake` 操控手机，即可在物理关屏状态下完整操作安卓！
+
+---
+
+## 2. 整套系统从 0 到 1 完整部署教程
+
+### Step 1：Fork 仓库、启用 GitHub Actions 云编译与每周自动同步
+
+官方 `.github/workflows/flutter-build.yml` 每次会编译 15+ 个平台并强依赖官方私有签名 Secrets，在个人 Fork 上直接运行会失败。本仓库已停用上游多余 CI 的自动触发，并新增专属流水线 [`.github/workflows/custom-build.yml`](.github/workflows/custom-build.yml)：
+
+- **零本地编译环境**：100% 跑在 GitHub 云端 Runner（Ubuntu + Windows Server），**只打包你需要的 2 个产物**：
+  - **Android `arm64-v8a` APK**（现代安卓手机通用 64 位包）
+  - **Windows `x86_64` EXE**（便携/安装一体 64 位包）
+- **每周日自动同步上游新版**：每周日 UTC `02:00`（北京时间 `10:00`）自动检测 `rustdesk/rustdesk` 最新 Release → 动态解析上游依赖版本（[custom/resolve_upstream.py](custom/resolve_upstream.py)）→ 执行幂等补丁校验 → 自动编译并发布到你的 **Releases**；若未来上游改版导致 Patch 冲突，15 秒内快速报错并自动创建一条 **Issue** 提醒更新补丁。
+
+#### 操作步骤
+1. **Fork 本仓库**到你自己的 GitHub 账号下；
+2. 打开你 Fork 仓库的 **Actions** 标签页，若提示 *"Workflows aren't being run on this forked repository"*，点击绿色按钮 **I understand my workflows, go ahead and enable them**；
+3. 手动触发首次构建：左侧点 **Custom Build (Android arm64-v8a & Windows x64 + Auto Sync)** → 右侧点 **Run workflow**：
+   - `source`：选 `fork_master`（编译当前仓库源码）或 `upstream_release`（实时拉取上游最新 Release 并打补丁）
+   - `build_android`：`true` / `build_windows`：`true`
+   - `allow_https_21114`：默认 `false`
+4. 等待约 **25–40 分钟** 编译完成后，前往仓库 **Releases** 页面下载 `.apk` 和 `.exe`。
+
+> [!TIP]
+> **如需通过本地 Git Push 推送你的自定义修改（最小权限原则）**：前往 GitHub `Settings → Developer settings → Personal access tokens → Fine-grained tokens` 生成限时（如 7 天）Token，**Repository access 务必只勾选当前单仓库**，仅授予 `Actions` / `Contents` / `Workflows` 三项 `Read and write`。Push 完成后即可**立即 Revoke（撤销）**——后续每周定时自动构建仅使用仓库内置的 `GITHUB_TOKEN`，不需要常驻任何 PAT。
+
+---
+
+### Step 2：在 QNAP NAS 部署自建 RustDesk Server（`hbbs` + `hbbr`）
+
+推荐将服务端部署在独立的 Docker 数据卷（例如威联通第 2 卷 `/share/CACHEDEV2_DATA/rustdesk`），避免占满主业务盘。
+
+#### 1. 解决国内 NAS 拉取 Docker Hub 超时问题
+- **方法 A（推荐，原版镜像国内 Mirror 加速）**：拉取时使用国内反向代理加速前缀（内容与 Docker Hub 官方原版 SHA256 完全一致），例如：
+  - `docker.m.daocloud.io/rustdesk/rustdesk-server:latest`
+  - `docker.1ms.run/rustdesk/rustdesk-server:latest`
+  - `docker.xuanyuan.me/rustdesk/rustdesk-server:latest`
+  拉取成功后可 `docker tag <加速源镜像> rustdesk/rustdesk-server:latest` 固定为本地镜像。
+- **方法 B（零第三方加速站，离线 `.tar` 导入）**：在可直连 Docker Hub 的电脑执行 `docker pull --platform linux/amd64 rustdesk/rustdesk-server:latest`（ARM 架构 NAS 改用 `linux/arm64`）和 `docker save -o rustdesk-server.tar rustdesk/rustdesk-server:latest`，再通过 QNAP **Container Station → Images → Import** 导入。
+
+#### 2. Docker Compose 部署配置（强制 `-k _` 密钥校验）
+
+```yaml
+services:
+  hbbs:
+    container_name: rustdesk-hbbs
+    image: rustdesk/rustdesk-server:latest
+    # -k _ 强制启用 Ed25519 公私钥校验，未持公钥的公网扫描器无法接入
+    command: hbbs -k _
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      - /share/CACHEDEV2_DATA/rustdesk/data:/root
+    network_mode: host
+    depends_on:
+      - hbbr
+    restart: unless-stopped
+
+  hbbr:
+    container_name: rustdesk-hbbr
+    image: rustdesk/rustdesk-server:latest
+    command: hbbr -k _
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      - /share/CACHEDEV2_DATA/rustdesk/data:/root
+    network_mode: host
+    restart: unless-stopped
 ```
 
-### Fedora 28 (CentOS 8)
+#### 3. 获取公钥并收紧私钥权限
+1. 启动容器 5 秒后，会在挂载目录 `data/` 下自动生成 `id_ed25519`（私钥，**绝不可泄露**）与 `id_ed25519.pub`（公钥，填入所有客户端的 **Key** 栏）；
+2. 建议将私钥文件权限收紧为 `chmod 600 data/id_ed25519`；
+3. **局域网 30 秒验证**：在同一 Wi-Fi 下的 Windows 和 Android 客户端打开 `Settings → Network → ID/Relay Server`，填入 **ID Server = `<NAS 内网 IP>`**、**Key = `<id_ed25519.pub 内容>`**，回到首页亮起绿点 **Ready** 即部署成功。
 
-```sh
-sudo yum -y install gcc-c++ git curl wget nasm yasm gcc gtk3-devel clang libxcb-devel libxdo-devel libXfixes-devel pulseaudio-libs-devel cmake alsa-lib-devel gstreamer1-devel gstreamer1-plugins-base-devel
-```
+---
 
-### Arch (Manjaro)
+### Step 3：校园网专属加密通道（DDNS + 免费 SSL + WireGuard Split Tunnel）
 
-```sh
-sudo pacman -Syu --needed unzip git cmake gcc curl wget yasm nasm zip make pkg-config clang gtk3 xdotool libxcb libxfixes alsa-lib pipewire
-```
+**核心安全理念：最小暴露面（Minimal Attack Surface）**——路由器**不暴露** RustDesk `21115–21119`、**不暴露** Windows RDP `3389`、**不暴露** NAS 网页后台 `8081` 与 SMB `445`，**全网只暴露 1 个 WireGuard 高位 UDP 端口**。WireGuard 具备 **Silent Drop（静默丢包）**机制，无私钥的探测包连一个回包都收不到，公网视角近乎隐身。
 
-### Install vcpkg
+#### 1. 确认动态域名（DDNS）与免费 SSL Certificate
+- 在 QNAP **myQNAPcloud → DDNS** 开启二级域名（如 `<your-nas>.mycloudnas.com`），实时追踪家宽公网 IP；
+- 在 **myQNAPcloud → SSL Certificate** 选用免费的 **Let's Encrypt** 证书并开启自动续签（每 90 天自动续期）。
 
-```sh
-git clone https://github.com/microsoft/vcpkg
-cd vcpkg
-git checkout 2023.04.15
-cd ..
-vcpkg/bootstrap-vcpkg.sh
-export VCPKG_ROOT=$HOME/vcpkg
-vcpkg/vcpkg install libvpx libyuv opus aom
-```
+#### 2. 开启 QVPN Service 内置的免费 WireGuard Server
+> **注意区分**：QNAP **QVPN Service 3** 中的 **QuWAN Express** 是商业云 SD-WAN（带“试用版本”与流量订阅，且 Super Node 在中国大陆不可用），直接忽略即可；左侧 **`VPN 服务器 → WireGuard`** 是**永久免费、无 License 限制**的原生功能。
 
-### Fix libvpx (For Fedora)
+1. 打开 **QVPN Service → VPN 服务器 → WireGuard**，勾选启用；
+2. 点击生成服务器密钥对，**Listen Port** 建议改为随机高位端口（如 **`51888`**，避免默认 `51820`）；VPN 子网保持默认（如 `198.18.7.0/24`）；
+3. 为每台校园设备（如 `Campus-Laptop`、`Campus-Phone`）分别点击 **添加对等（Add Peer）**——**切忌多设备共用同一 Peer**，且务必为每个 Peer 生成 **Preshared Key（预共享密钥）**；
+4. **校园网最关键配置：Split Tunnel（分流路由）**！在导出的 `.conf` 客户端配置文件中，将 `[Peer]` 下的 `AllowedIPs` 设为：
+   ```ini
+   [Peer]
+   PublicKey = <NAS_WireGuard_PublicKey>
+   PresharedKey = <Peer_PresharedKey>
+   Endpoint = <your-nas>.mycloudnas.com:51888
+   # 校园网核心：仅家庭局域网段与 VPN 子网走隧道！
+   # 校园内网（教务系统 / 知网 / 图书馆 / 校园网认证）与日常上网全部走本地直出，绝不卡顿也不失联校园资源
+   AllowedIPs = 192.168.x.0/24, 198.18.7.0/24
+   PersistentKeepalive = 25
+   ```
+5. **家里路由器唯一需要添加的 1 条 Port Forwarding**：
+   - 先给 NAS 绑定静态 DHCP 内网 IP（如 `192.168.x.144`）；
+   - 新增 1 条端口转发：外部端口 **`51888`** → 内部 IP **`192.168.x.144`** → 内部端口 **`51888`** → 协议选 **仅 `UDP`**。
 
-```sh
-cd vcpkg/buildtrees/libvpx/src
-cd *
-./configure
-sed -i 's/CFLAGS+=-I/CFLAGS+=-fPIC -I/g' Makefile
-sed -i 's/CXXFLAGS+=-I/CXXFLAGS+=-fPIC -I/g' Makefile
-make
-cp libvpx.a $HOME/vcpkg/installed/x64-linux/lib/
-cd
-```
+#### 3. 校园网封锁 UDP 时的 3 级应急降级方案
+部分高校教学楼、机房或图书馆 Firewall 会对 UDP 限速或封死，按优先级准备降级路径：
+- **L1（最简，0 改动）**：手机开 **4G/5G 热点**连笔记本，通过蜂窝网络直连家中 WireGuard；
+- **L2（TCP 备选直连）**：若长期所在宿舍楼彻底封死 UDP，可在家里路由器临时映射 RustDesk 的 **`21115 (TCP)`、`21116 (TCP+UDP)`、`21117 (TCP)`**，并将客户端 ID Server 改为 `<your-nas>.mycloudnas.com`（此模式下**必须**严格落实 Step 4 的全套零验证码强认证！）；
+- **L3（可选冷备通道）**：在 NAS 部署 Tailscale 并开启子网路由（`tailscale up --advertise-routes=192.168.x.0/24`），利用 TCP 443 DERP 中继穿透极严校园防火墙（平时关闭，仅应急启用）。
 
-### Build
+---
 
-```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source $HOME/.cargo/env
-git clone --recurse-submodules https://github.com/rustdesk/rustdesk
-cd rustdesk
-mkdir -p target/debug
-wget https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.lnx/x64/libsciter-gtk.so
-mv libsciter-gtk.so target/debug
-VCPKG_ROOT=$HOME/vcpkg cargo run
-```
+### Step 4：零短信验证码的高安全客户端认证（Windows & Android）
 
-## How to build with Docker
+在校园无额外收验证码手机、且可能连接公共 Wi-Fi 的前提下，按以下清单加固家里两台被控设备：
 
-Begin by cloning the repository and building the Docker container:
+1. **网络参数**（走 WireGuard 主力方案时）：
+   - `ID Server`：`<NAS 内网 IP>`（如 `192.168.x.144`）
+   - `Relay Server`：留空（自动回退到同地址 `21117`）
+   - `Key`：`<id_ed25519.pub 公钥>`
+2. **仅固定强密码访问**：`Settings → Security → Password` 中选择 **Accept sessions via password** + **Use permanent password**，用开源离线密码管理器 **KeePassXC** 生成 **20 位以上高强度随机密码**（关闭一次性随机密码）。
+3. **ID Whitelisting（控制端白名单）**：在 `Settings → Security → Use ID whitelisting` 中只填入你随身带去学校的笔记本与手机 RustDesk ID，拦截一切未知 ID 探测。
+4. **（若开放公网端口必选）离线 2FA + Trusted Devices 永不过期**：
+   - 在被控端开启 **Enable 2FA**，把 TOTP Secret 存进外地笔记本的离线 **KeePassXC**（无需短信、无需第二部手机）；
+   - 开启 **Enable trusted devices** 并将 **Trust duration (days)** 设为 **`0`（Never expire）**；
+   - **返校离家前**用随身设备连一次家中设备并勾选 **Trust this device**——返校后随身主力设备凭加密 Device Token + 强密码直连，任何陌生设备即使拿到密码也无法登入。
+5. **隐私防偷窥与自动锁屏（本 Fork P1/P2/P3 已内置）**：
+   - Windows 被控端确保已安装为 **Windows Service**，且 `Settings → Security → Permissions` 中的 **Enable privacy mode** 保持开启；连接并解锁桌面后将自动黑屏并屏蔽本地物理键鼠，断开/掉网/合盖后自动零闪屏锁屏；
+   - 按需勾选 **Hide connection management window（E2 已解锁）**；
+   - Android 被控端开启无障碍服务后，断开远控将自动触发 `GLOBAL_ACTION_LOCK_SCREEN` 锁屏熄屏。
+6. **保持关闭不安全开关**：确保 `Allow insecure TLS fallback` 关闭、桌面端禁止远程修改 Settings。
 
-```sh
-git clone https://github.com/rustdesk/rustdesk
-cd rustdesk
-git submodule update --init --recursive
-docker build -t "rustdesk-builder" .
-```
+---
 
-Then, each time you need to build the application, run the following command:
+### Step 5：跨学期长期无人值守防失联（家中设备双三保险）
 
-```sh
-docker run --rm -it -v $PWD:/home/user/rustdesk -v rustdesk-git-cache:/home/user/.cargo/git -v rustdesk-registry-cache:/home/user/.cargo/registry -e PUID="$(id -u)" -e PGID="$(id -g)" rustdesk-builder
-```
+#### 家中 Windows PC（三保险）
+1. **防断电停机（BIOS + WoL）**：主板 BIOS 开启 **`Restore on AC Power Loss = Power On`**（小区停电复电自动开机）；同时开启网卡 **Wake-on-LAN (WoL)**，万一误点关机，可在学校连上 WireGuard 后打开 NAS 或路由器后台向台式机 MAC 发送魔术包一键远程开机。
+2. **防锁屏/重启掉线（Service 模式）**：安装 RustDesk Windows 版时务必点击 **Install** 安装为**系统服务（Windows Service）**，锁屏界面/刚开机未登录前即可直接远控输密码；电源计划设为 **永不休眠（Never Sleep）**。
+3. **应急第二通道（内网 RDP）**：在 Windows 专业版开启远程桌面（RDP，仅限局域网，**绝不映射公网 3389**）——连上 WireGuard 后，即使 RustDesk 进程意外崩溃也能通过 `mstsc` 连内网 IP 救回。
 
-Note that the first build may take longer before dependencies are cached, subsequent builds will be faster. Additionally, if you need to specify different arguments to the build command, you may do so at the end of the command in the `<OPTIONAL-ARGS>` position. For instance, if you wanted to build an optimized release version, you would run the command above followed by `--release`. The resulting executable will be available in the target folder on your system, and can be run with:
+#### 家中 Android 备用机（三保险）
+1. **供电与电池保护**：用数据线常连家中 Windows PC 的 USB 口持续供电，系统开启电池保护/充电上限（如 80%）防止长期满电鼓包。
+2. **彻底免重启重新点“允许录屏”弹窗**：离家前在家里 Windows 上执行一次 ADB 授权：
+   ```powershell
+   adb shell appops set com.carriez.flutter_hbb PROJECT_MEDIA allow
+   ```
+   并在手机系统设置里：关闭电池优化（设为**不受限制**）、允许自启动与后台弹出界面、多任务界面加锁、开启无障碍辅助服务。
+3. **终极有线救命兜底 & 物理熄屏操作（`scrcpy`）**：因手机已通过 USB 连在家中 Windows 上并开启了 USB 调试（勾选始终信任本机），哪怕跨学期期间安卓系统升级或杀后台导致 RustDesk 掉线，你随时从学校远控家中 Windows → 打开 `scrcpy` 即可直接在电脑屏幕上操控手机并重新拉起 RustDesk；若希望操作手机时**手机物理屏幕保持完全关闭防偷窥**，只需运行 `scrcpy --turn-screen-off --stay-awake`！
 
-```sh
-target/debug/rustdesk
-```
+---
 
-Or, if you're running a release executable:
+### Step 6：QNAP NAS 单卷多用户与零额外物理存储共享架构
 
-```sh
-target/release/rustdesk
-```
+典型家庭/个人 NAS 往往在主数据卷（`DataVol1`）上有 3 类角色：
+- **个人完全体账号（如 `user_main`）**：持有全部学习/工作/软件/影视/敏感凭证文件，拥有读写权限；
+- **普通共用账号（如 `user_shared`）**：需要直接用个人库里的常用资料，但**不能增加双倍物理磁盘占用**、**绝对不能删改原文件**、且**必须隔离敏感凭证与个人照片**；
+- **局域网电视账号（如 `tv`）**：只需要只读播放影视目录，且连上 SMB 时界面不能杂乱。
 
-Please ensure that you run these commands from the root of the RustDesk repository, or the application may not find the required resources. Also note that other cargo subcommands such as `install` or `run` are not currently supported via this method as they would install or run the program inside the container instead of the host.
+#### 为什么选用「内核级只读 Bind Mount + SMB ABE + 一键硬链接」？
+- **0 字节额外存储 + 实时同步**：同一卷下执行 `mount --bind SRC DST && mount -o remount,ro,bind DST`，新增文件秒同步，物理磁盘占用增量为 `0 MB`；
+- **内核级防误删**：相比普通 Symlink（易因源目录 `777` 权限导致普通用户越权删除原文件，且 File Station 往往拦截跨共享软链），只读 Bind Mount 在 Linux VFS 内核层强制返回 `Read-only file system`，同时 100% 兼容 SMB、File Station 与电视播放器；
+- **SMB 隐身隔离（ABE）**：对全局与所有共享开启 `access based share enum = yes`，并将 `tv` 加入 `Public` / `home` 的 `invalid users`，电视连入 SMB 时只看到唯一的影视共享文件夹，普通用户根本看不到个人私密共享与 Docker 共享；
+- **重启自愈 & 关机安全卸载（不唤醒休眠硬盘、不触发安全中心告警）**：
+  - 将挂载清单 `mounts.conf`（格式 `源目录|目标目录`）与管理脚本存放于独立卷；
+  - 通过 `/etc/config/crontab` 每 2 分钟仅比对内存中的 `/proc/mounts`（纯内存操作，**不唤醒休眠硬盘**，NAS 重启后 1–2 分钟内自动恢复全部只读挂载）；
+  - 脚本自动维护 `/etc/rcK.d/K01vol1_bind_umount` 关机卸载钩子，在 QTS 关机/升级固件卸载磁盘卷前先干净卸载所有子挂载点，避免 `target is busy` 报错；
+- **按需零散单文件硬链接（`zlink.sh`）**：针对未整目录挂载的隐私目录里的个别文件，使用同卷 `ln`（文件）/ `cp -al`（目录）一键零占用硬链接至目标共享目录，删除链接绝不影响原文件。
 
-## File Structure
+---
 
-- **[libs/hbb_common](https://github.com/rustdesk/hbb_common)**: config, tcp/udp wrapper, and some other utility functions shared with the server
-- **[libs/base](https://github.com/rustdesk/rustdesk/tree/master/libs/base)**: protobuf, fs functions for file transfer, keyboard and platform code used only by this app
-- **[libs/scrap](https://github.com/rustdesk/rustdesk/tree/master/libs/scrap)**: screen capture and video codecs
-- **[libs/enigo](https://github.com/rustdesk/rustdesk/tree/master/libs/enigo)**: platform specific keyboard/mouse control
-- **[libs/clipboard](https://github.com/rustdesk/rustdesk/tree/master/libs/clipboard)**: file copy and paste implementation for Windows, Linux, macOS.
-- **[src/ui](https://github.com/rustdesk/rustdesk/tree/master/src/ui)**: obsolete Sciter UI (deprecated)
-- **[src/server](https://github.com/rustdesk/rustdesk/tree/master/src/server)**: audio/clipboard/input/video services, and network connections
-- **[src/client.rs](https://github.com/rustdesk/rustdesk/tree/master/src/client.rs)**: start a peer connection
-- **[src/rendezvous_mediator.rs](https://github.com/rustdesk/rustdesk/tree/master/src/rendezvous_mediator.rs)**: Communicate with [rustdesk-server](https://github.com/rustdesk/rustdesk-server), wait for remote direct (TCP hole punching) or relayed connection
-- **[src/platform](https://github.com/rustdesk/rustdesk/tree/master/src/platform)**: platform specific code
-- **[flutter](https://github.com/rustdesk/rustdesk/tree/master/flutter)**: Flutter code for desktop and mobile
+## 3. 校园场景高频故障排查速查表（Troubleshooting）
 
-## Screenshots
+| 现象 | 常见原因 | 解决方案 |
+|---|---|---|
+| 在学校连上 WireGuard 后，**打不开教务系统 / 知网 / 校园内网** | 客户端 `AllowedIPs` 填成了 `0.0.0.0/0`（全局代理把校园流量也绕回家了） | 改为 **Split Tunnel**：`AllowedIPs = <家庭网段>/24, <VPN子网>/24`。 |
+| 宿舍/教学楼连 WireGuard **握手一直无响应（无 Latest handshake）** | ① 校园网封锁/限速 UDP；② 路由器未转发对应 UDP 端口；③ DDNS 刚换公网 IP 未刷新 | 先切手机 5G 热点秒测：5G 通而校园 Wi-Fi 不通即校园网封 UDP，切换至 5G 热点或 L2/L3 应急通道；若 5G 也不通，检查路由器 UDP 端口转发与 DDNS 解析 IP。 |
+| 客户端底部不显示绿点 **Ready** 或报 **Key mismatch** | ① 未先开 WireGuard 却填了 NAS 内网 IP；② `Key` 复制漏掉末尾 `=` 号或多了空格；③ 未重启服务端容器 | 先确认 WireGuard 握手成功，再核对 `id_ed25519.pub` 整行 Base64（通常以 `=` 结尾，共 44 字符）。 |
+| 连家里手机提示「你的国家不支持手机远控」 | 客户端仍连着默认官方服务器 `rs-ny.rustdesk.com`（手机或电脑有一端没填自建 ID Server） | **两端**（控制端 + 被控手机）都必须填入同一个自建 ID Server 与 Key。 |
+| 手机在学校突然连不上或黑屏 | 手机系统重启/清理后台导致 RustDesk 停止或录屏权限重置 | 远控家中 Windows PC → 打开 `scrcpy` 操作有线连接的手机重新启动 RustDesk，必要时补跑一次 `adb appops PROJECT_MEDIA allow`。 |
+| NAS 频繁弹出 NTP 同步失败或存储空间/安全中心告警 | ① 国内连 `pool.ntp.org` 超时；② 系统卷剩余空间不足 5% 会同时触发空间告警与安全中心扫描异常 | ① 将 QNAP NTP 改为 `ntp.aliyun.com`；② 在「存储与快照总管」为过满的卷在线扩容或清理大文件，再运行一次安全中心扫描。 |
 
-![Connection Manager](https://github.com/rustdesk/rustdesk/assets/28412477/db82d4e7-c4bc-4823-8e6f-6af7eadf7651)
+---
 
-![Connected to a Windows PC](https://github.com/rustdesk/rustdesk/assets/28412477/9baa91e9-3362-4d06-aa1a-7518edcbd7ea)
+## 4. 安全维护基线清单
 
-![File Transfer](https://github.com/rustdesk/rustdesk/assets/28412477/39511ad3-aa9a-4f8c-8947-1cce286a46ad)
+- [ ] **GitHub Token 即用即撤**：Push 完代码并确认 Actions 启动后，立刻撤销临时 Fine-grained Token；
+- [ ] **NAS SSH 即用即关**：日常维护完毕后关闭 QNAP SSH，并删除临时维护账号；
+- [ ] **关闭多余公网暴露**：待 WireGuard 稳定运行后，关闭 myQNAPcloud 的 UPnP 自动路由器端口映射，把 NAS 管理后台也收进 WireGuard 内网；
+- [ ] **离线备份关键密钥**：将 `id_ed25519` 私钥与 KeePassXC 密码库离线备份至本地加密盘，切勿提交到任何 Git 仓库。
 
-![TCP Tunneling](https://github.com/rustdesk/rustdesk/assets/28412477/78e8708f-e87e-4570-8373-1360033ea6c5)
+---
 
+## 原版 RustDesk 说明
+
+本项目基于开源 [RustDesk](https://github.com/rustdesk/rustdesk) 构建，如需查看上游原版完整构建指南、目录结构与多语言文档，请参阅 [docs/README-ZH.md](docs/README-ZH.md) 与 [上游官方仓库](https://github.com/rustdesk/rustdesk)。

@@ -170,6 +170,16 @@ class MainService : Service() {
                 Log.d(logTag, "from rust:stop_capture")
                 stopCapture()
             }
+            "lock_screen" -> {
+                Log.d(logTag, "from rust:lock_screen")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Handler(Looper.getMainLooper()).post {
+                        InputService.ctx?.performGlobalAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+                        )
+                    }
+                }
+            }
             "half_scale" -> {
                 val halfScale = arg1.toBoolean()
                 if (isHalfScale != halfScale) {
