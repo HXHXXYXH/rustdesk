@@ -1,32 +1,41 @@
-# RustDesk 校园场景自建定制版 & 全链路系统部署教程
+# RustDesk 多场景自建定制版（防偷窥隐私黑屏 + 自动锁屏）& 全链路系统部署教程
 
-> 本仓库 Fork 自开源项目 [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)（遵循 AGPL-3.0 协议），面向**高校校园网长期异地远程控制家中 Windows PC + Android 手机 + QNAP NAS** 的真实场景，提供**轻量化源码定制、GitHub Actions 自动云端 Build、自建加密中继服务器、校园网 Split Tunnel 安全回连、跨学期无人值守防失联，以及 NAS 单卷零额外存储多用户共享**的完整落地方案。
+> 本仓库 Fork 自开源项目 [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)（遵循 AGPL-3.0 协议），面向 **外出移动办公、异地远程公司/家中电脑、高校校园网长期异地使用，以及家庭私有云（NAS）运维** 等多种长期无人值守场景，提供**轻量化源码定制（含自动隐私黑屏锁物理键鼠 & 断开自动锁屏）、GitHub Actions 自动云端 Build、自建加密中继服务器、Split Tunnel 分流安全回连、防失联多保险机制，以及 NAS 单卷零额外存储多用户共享**的完整落地方案。
 >
 > **快捷入口**：[Releases 安装包下载](../../releases) · [Actions 云端构建流水线](../../actions/workflows/custom-build.yml) · [补丁脚本 `custom/apply_patches.py`](custom/apply_patches.py) · [上游原版中文说明](docs/README-ZH.md)
 
 > [!CAUTION]
-> **合规与免责声明（Misuse Disclaimer）**：本定制版仅用于个人合法设备的自建远控与学习研究，严格保留 RustDesk 原版全部防暴力破解、未认证连接上限与防远程篡改配置等核心安全机制。严禁将本软件用于任何未经授权的远程访问或违法用途。
+> **合规与免责声明（Misuse Disclaimer）**：本定制版仅用于个人合法设备及**经企业 IT 明确授权的办公设备**的自建远控与学习研究，严格保留 RustDesk 原版全部防暴力破解、未认证连接上限与防远程篡改配置等核心安全机制。远程公司电脑前请务必遵守所在单位的信息安全制度；严禁将本软件用于任何未经授权的远程访问或违法用途。
 
 ---
 
-## 0. 校园场景核心痛点与系统全景架构
+## 0. 适用场景矩阵、核心痛点与系统全景架构
 
-在大学宿舍、图书馆、实验室或教学楼长期远程使用家中电脑、手机与 NAS 时，通常会同时撞上 5 个现实难题：
+### 四大典型适用场景
+
+| 使用场景 | 典型环境 | 本方案解决的核心诉求 |
+|---|---|---|
+| **💼 外出出差 / 移动办公** | 酒店 Wi-Fi、高铁/机场、咖啡厅公共网络、4G/5G 热点 | 公共网络下零裸露端口、WireGuard 端到端隐身加密回连；合盖/断网瞬间自动锁屏，防止公网或现场信息泄露。 |
+| **🖥️ 居家 / 异地远程公司电脑（Hybrid Work）** | 周末加班、异地协同、开放式办公室工位 | 被控工位电脑处于开放环境时，**远控自动全黑防偷窥 + 屏蔽工位物理键鼠（`P1`）**，路过同事看不到屏幕也动不了键鼠；操控结束零闪屏自动锁屏（`P2`）+ 可选隐藏连接弹窗（`E2`）。 |
+| **🎓 高校师生 / 校园网长期异地** | 宿舍、图书馆、实验室、教学楼 | WireGuard **Split Tunnel 分流**（连回家中 PC/NAS 的同时，教务系统、知网、校园内网照常直连不绕路）；教学楼封 UDP 时有 3 级降级预案；跨学期无人值守不失联。 |
+| **📱 多端运维 & 家庭 NAS 私有云** | 远程控制备用安卓机、异地直连 NAS SMB、家人/客厅电视共享 | 解除官方「国家不支持手机远控」与 12s 防诈弹窗；Android 断开自动锁屏熄屏（`P3`）+ `scrcpy` 物理熄屏操控；NAS 单卷 0 额外空间实现只读共享与隐私目录强隔离。 |
+
+### 共性现实难题（为什么需要这套组合方案）
 
 1. **官方公共服务器地区限制**：使用默认客户端输入 9 位 ID 连安卓手机（哪怕在同一局域网 Wi-Fi 下），客户端仍会先向默认官方服务器 `rs-ny.rustdesk.com` 发起查询，进而触发「你的国家不支持手机远控」，跨网直连也极易超时丢包。
-2. **手机被控交互繁琐**：官方 Android 客户端每次启动服务都会强制弹出 12 秒防诈骗倒计时弹窗及多步引导框；Windows 端在开源自建服务器下默认隐藏了 `hide_cm`（隐藏连接管理窗口）选项。
-3. **校园网网络环境复杂**：校园网存在认证门户、内网教务/知网访问需求、以及部分教学楼/机房对 UDP 限速或封锁；如果直接连全局 VPN，就会打不开校园内网与知网。
-4. **无额外收验证码设备 + 公共 Wi-Fi 安全风险**：在校园没有备用手机收短信 OTP，又不敢把家里 NAS 后台、RDP 或远控端口裸露在公网。
-5. **跨学期无人值守 & 家庭 NAS 多人共用**：一个学期不回家，家中电脑或安卓手机一旦休眠/断电/掉权限就彻底失联；同时家里 NAS 既有个人核心资料，又需要零额外磁盘占用共享给家人与客厅电视。
+2. **被控端物理环境防偷窥与防误触**：无论被控电脑放在**开放式公司工位**还是**家里客厅/书房**，远控期间一旦亮屏或未锁本地键鼠，旁人经过就能直接看到业务资料甚至误操作；操控完若忘记锁屏或中途断网，风险更大。
+3. **复杂外部网络与防火墙限制**：酒店、咖啡厅、公司访客网、高校教学楼经常存在 Portal 认证、内网资源（知网/公司内网）需直连、以及 Firewall 封锁或限速 UDP 等问题；直接开全局 VPN 会导致本地内网与常规访问全部卡顿或失效。
+4. **无额外收验证码设备 + 公共 Wi-Fi 安全风险**：出差在外或在校园往往没有备用手机收短信 OTP，又不敢把家里/公司的 RDP、NAS 后台或远控端口直接裸露在公网。
+5. **长期无人值守 & 多人共用 NAS**：长时间出差或整个学期不回家，电脑或备用手机一旦休眠/断电/杀后台就彻底失联；同时 NAS 既有个人/工作核心机密，又需要零额外磁盘占用共享给家人、同事或客厅电视。
 
 ### 整套系统拓扑架构图
 
 ```mermaid
 flowchart TD
-    subgraph Campus["校园端（宿舍 / 图书馆 / 教学楼 / 5G 热点）"]
-        C1["轻薄本 / 平板 / 手机\nWireGuard Split Tunnel + RustDesk 定制客户端"]
-        C2["校园内网直连流量\n教务系统 / 知网 / 图书馆（不绕家宽）"]
-        C1 -->|"校园网本地路由直出"| C2
+    subgraph Remote["异地控制端（出差酒店 / 咖啡厅 / 居家办公 / 校园网 / 5G 热点）"]
+        C1["随身轻薄本 / 平板 / 手机\nWireGuard Split Tunnel + RustDesk 定制客户端"]
+        C2["本地直连流量\n日常上网 / 校园内网与知网 / 本地局域网（不绕回内网）"]
+        C1 -->|"本地路由直出"| C2
     end
 
     subgraph Cloud["GitHub Cloud（自动化运维）"]
@@ -35,26 +44,26 @@ flowchart TD
         GHA --> REL
     end
 
-    subgraph HomeNet["家庭网络（家宽公网 IP + DDNS + 免费 Let's Encrypt SSL）"]
-        R["家庭主路由器\n仅开放 1 个高位 UDP 端口（Silent Drop 隐身）"]
-        subgraph NAS["QNAP NAS（DockerData 独立卷 + DataVol1 业务卷）"]
+    subgraph TargetNet["目标内网（家庭网络 / 授权办公网络 + 公网 IP + DDNS + 免费 SSL）"]
+        R["主路由器\n仅开放 1 个高位 UDP 端口（Silent Drop 隐身）"]
+        subgraph NAS["QNAP NAS（独立 Docker 卷 + 主业务卷）"]
             WG["QVPN Service: WireGuard Server\nPrivate Key + Preshared Key 双密钥认证"]
             RD["Docker: rustdesk-hbbs + rustdesk-hbbr\n强制 -k _ Ed25519 公私钥校验"]
-            VOL1["1 卷零额外占用共享架构\n个人完全体 -> 只读 Bind Mount -> 普通用户 / 客厅 TV"]
+            VOL1["单卷零额外占用共享架构\n个人完全体 -> 只读 Bind Mount -> 普通共用 / 客厅 TV"]
         end
-        PC["家中 Windows 高性能台式机\nBIOS 来电自启 + WoL + Service 模式 + 内网 RDP"]
-        AND["家中 Android 备用机\nUSB 常连 PC 供电 + PROJECT_MEDIA + scrcpy 兜底"]
-        TV["客厅智能电视（局域网只读播放）\nSMB ABE 隐藏隔离，仅可见影视目录"]
+        PC["被控 Windows 主力机 / 授权公司工位电脑\nP1 自动黑屏锁物理键鼠 + P2 零闪屏锁屏 + BIOS/WoL + 内网 RDP"]
+        AND["被控 Android 备用机\nP3 断开自动锁屏 + USB 常连 PC + scrcpy 物理熄屏与救回"]
+        TV["局域网只读终端（客厅电视 / 共享成员）\nSMB ABE 隐藏隔离，内核级只读防误删"]
     end
 
-    C1 ==>|"仅家庭网段流量走 ChaCha20 加密隧道\nDDNS:51888/UDP"| R
+    C1 ==>|"仅目标内网网段走 ChaCha20 加密隧道\nDDNS:51888/UDP"| R
     R ==>|"Port Forwarding 1 条 UDP 规则"| WG
-    WG -->|"进入家庭 LAN 192.168.x.0/24"| RD
-    WG -->|"内网直连 SMB / 文件访问"| VOL1
-    RD -->|"Ed25519 + NaCl 端到端加密远控"| PC
-    RD -->|"彻底告别国家不支持限制"| AND
-    PC <-->|"USB 有线供电 + ADB / scrcpy 应急救回"| AND
-    VOL1 -->|"局域网 SMB 只读播放（0 额外空间）"| TV
+    WG -->|"进入目标 LAN 192.168.x.0/24"| RD
+    WG -->|"内网直连 SMB / 工作资料读写"| VOL1
+    RD -->|"Ed25519 + NaCl 端到端加密远控（P1+P2 防偷窥锁屏）"| PC
+    RD -->|"无地区限制 + P3 断开自动锁屏"| AND
+    PC <-->|"USB 有线供电 + ADB / scrcpy 熄屏操控与应急救回"| AND
+    VOL1 -->|"局域网 SMB 只读访问（0 额外空间）"| TV
     REL -.->|"下载更新定制客户端"| C1
     REL -.->|"下载更新定制客户端"| PC
     REL -.->|"下载更新定制客户端"| AND
@@ -161,12 +170,12 @@ services:
 
 ---
 
-### Step 3：校园网专属加密通道（DDNS + 免费 SSL + WireGuard Split Tunnel）
+### Step 3：多场景安全加密通道（DDNS + 免费 SSL + WireGuard Split Tunnel）
 
 **核心安全理念：最小暴露面（Minimal Attack Surface）**——路由器**不暴露** RustDesk `21115–21119`、**不暴露** Windows RDP `3389`、**不暴露** NAS 网页后台 `8081` 与 SMB `445`，**全网只暴露 1 个 WireGuard 高位 UDP 端口**。WireGuard 具备 **Silent Drop（静默丢包）**机制，无私钥的探测包连一个回包都收不到，公网视角近乎隐身。
 
 #### 1. 确认动态域名（DDNS）与免费 SSL Certificate
-- 在 QNAP **myQNAPcloud → DDNS** 开启二级域名（如 `<your-nas>.mycloudnas.com`），实时追踪家宽公网 IP；
+- 在 QNAP **myQNAPcloud → DDNS** 开启二级域名（如 `<your-nas>.mycloudnas.com`），实时追踪公网 IP；
 - 在 **myQNAPcloud → SSL Certificate** 选用免费的 **Let's Encrypt** 证书并开启自动续签（每 90 天自动续期）。
 
 #### 2. 开启 QVPN Service 内置的免费 WireGuard Server
@@ -174,67 +183,68 @@ services:
 
 1. 打开 **QVPN Service → VPN 服务器 → WireGuard**，勾选启用；
 2. 点击生成服务器密钥对，**Listen Port** 建议改为随机高位端口（如 **`51888`**，避免默认 `51820`）；VPN 子网保持默认（如 `198.18.7.0/24`）；
-3. 为每台校园设备（如 `Campus-Laptop`、`Campus-Phone`）分别点击 **添加对等（Add Peer）**——**切忌多设备共用同一 Peer**，且务必为每个 Peer 生成 **Preshared Key（预共享密钥）**；
-4. **校园网最关键配置：Split Tunnel（分流路由）**！在导出的 `.conf` 客户端配置文件中，将 `[Peer]` 下的 `AllowedIPs` 设为：
+3. 为每台随身设备（如 `Work-Laptop`、`Travel-Phone`）分别点击 **添加对等（Add Peer）**——**切忌多设备共用同一 Peer**，且务必为每个 Peer 生成 **Preshared Key（预共享密钥）**；
+4. **移动办公 & 校园网最关键配置：Split Tunnel（分流路由）**！在导出的 `.conf` 客户端配置文件中，将 `[Peer]` 下的 `AllowedIPs` 设为：
    ```ini
    [Peer]
    PublicKey = <NAS_WireGuard_PublicKey>
    PresharedKey = <Peer_PresharedKey>
    Endpoint = <your-nas>.mycloudnas.com:51888
-   # 校园网核心：仅家庭局域网段与 VPN 子网走隧道！
-   # 校园内网（教务系统 / 知网 / 图书馆 / 校园网认证）与日常上网全部走本地直出，绝不卡顿也不失联校园资源
+   # 分流核心：仅目标内网网段与 VPN 子网走加密隧道！
+   # 酒店/咖啡厅日常上网、校园内网（教务/知网/图书馆）、视频会议全部走本地直出，不绕路不卡顿
    AllowedIPs = 192.168.x.0/24, 198.18.7.0/24
    PersistentKeepalive = 25
    ```
-5. **家里路由器唯一需要添加的 1 条 Port Forwarding**：
+   > **注（远程公司内网电脑场景）**：若被控电脑位于**无公网 IP / 严禁开端口的公司内网**，可将该授权办公电脑的 RustDesk 客户端也指向你自建的 `hbbs`/`hbbr` 中继服务器（出差或在家通过自建中继端到端加密连接公司电脑，全程不经过官方公共服务器；此时请务必严格开启 Step 4 的全套防偷窥黑屏、自动锁屏、ID 白名单与离线 2FA！）。
+5. **路由器唯一需要添加的 1 条 Port Forwarding**：
    - 先给 NAS 绑定静态 DHCP 内网 IP（如 `192.168.x.144`）；
    - 新增 1 条端口转发：外部端口 **`51888`** → 内部 IP **`192.168.x.144`** → 内部端口 **`51888`** → 协议选 **仅 `UDP`**。
 
-#### 3. 校园网封锁 UDP 时的 3 级应急降级方案
-部分高校教学楼、机房或图书馆 Firewall 会对 UDP 限速或封死，按优先级准备降级路径：
-- **L1（最简，0 改动）**：手机开 **4G/5G 热点**连笔记本，通过蜂窝网络直连家中 WireGuard；
-- **L2（TCP 备选直连）**：若长期所在宿舍楼彻底封死 UDP，可在家里路由器临时映射 RustDesk 的 **`21115 (TCP)`、`21116 (TCP+UDP)`、`21117 (TCP)`**，并将客户端 ID Server 改为 `<your-nas>.mycloudnas.com`（此模式下**必须**严格落实 Step 4 的全套零验证码强认证！）；
-- **L3（可选冷备通道）**：在 NAS 部署 Tailscale 并开启子网路由（`tailscale up --advertise-routes=192.168.x.0/24`），利用 TCP 443 DERP 中继穿透极严校园防火墙（平时关闭，仅应急启用）。
+#### 3. 酒店 / 咖啡厅 / 公司访客网 / 教学楼封锁 UDP 时的 3 级应急降级方案
+部分酒店 Wi-Fi、企业访客网络或高校教学楼 Firewall 会对 UDP 限速或封死，按优先级准备降级路径：
+- **L1（最简，0 改动）**：随身手机开 **4G/5G 热点**连笔记本，通过蜂窝网络直连 WireGuard；
+- **L2（TCP 备选直连 / 跨网连公司电脑常用）**：若长期所在网络封死 UDP，或需要让公司内网授权电脑直接注册到你的自建中继，可在路由器映射 RustDesk 的 **`21115 (TCP)`、`21116 (TCP+UDP)`、`21117 (TCP)`**，并将客户端 ID Server 改为 `<your-nas>.mycloudnas.com`（此模式下**必须**严格落实 Step 4 的全套零验证码强认证与白名单！）；
+- **L3（可选冷备通道）**：在 NAS 部署 Tailscale 并开启子网路由（`tailscale up --advertise-routes=192.168.x.0/24`），利用 TCP 443 DERP 中继穿透极严防火墙（平时关闭，仅应急启用）。
 
 ---
 
-### Step 4：零短信验证码的高安全客户端认证（Windows & Android）
+### Step 4：零短信验证码强认证 & 工位/家用防偷窥加固（Windows & Android）
 
-在校园无额外收验证码手机、且可能连接公共 Wi-Fi 的前提下，按以下清单加固家里两台被控设备：
+在出差、移动办公或校园环境中往往没有备用手机收短信验证码，且受控电脑可能摆放在**开放式公司工位**或**家人常经过的桌面**，按以下清单加固所有被控设备：
 
 1. **网络参数**（走 WireGuard 主力方案时）：
-   - `ID Server`：`<NAS 内网 IP>`（如 `192.168.x.144`）
+   - `ID Server`：`<NAS 内网 IP>`（如 `192.168.x.144`；若跨公网中继连公司电脑则填 `<your-nas>.mycloudnas.com`）
    - `Relay Server`：留空（自动回退到同地址 `21117`）
    - `Key`：`<id_ed25519.pub 公钥>`
 2. **仅固定强密码访问**：`Settings → Security → Password` 中选择 **Accept sessions via password** + **Use permanent password**，用开源离线密码管理器 **KeePassXC** 生成 **20 位以上高强度随机密码**（关闭一次性随机密码）。
-3. **ID Whitelisting（控制端白名单）**：在 `Settings → Security → Use ID whitelisting` 中只填入你随身带去学校的笔记本与手机 RustDesk ID，拦截一切未知 ID 探测。
-4. **（若开放公网端口必选）离线 2FA + Trusted Devices 永不过期**：
-   - 在被控端开启 **Enable 2FA**，把 TOTP Secret 存进外地笔记本的离线 **KeePassXC**（无需短信、无需第二部手机）；
+3. **ID Whitelisting（控制端白名单）**：在 `Settings → Security → Use ID whitelisting` 中只填入你随身笔记本、平板与手机的 RustDesk ID，直接拦截一切未知 ID 探测。
+4. **（公网映射 / 远程公司电脑必选）离线 2FA + Trusted Devices 永不过期**：
+   - 在被控端开启 **Enable 2FA**，把 TOTP Secret 存进随身设备的离线 **KeePassXC**（无需短信、无需第二部手机）；
    - 开启 **Enable trusted devices** 并将 **Trust duration (days)** 设为 **`0`（Never expire）**；
-   - **返校离家前**用随身设备连一次家中设备并勾选 **Trust this device**——返校后随身主力设备凭加密 Device Token + 强密码直连，任何陌生设备即使拿到密码也无法登入。
-5. **隐私防偷窥与自动锁屏（本 Fork P1/P2/P3 已内置）**：
-   - Windows 被控端确保已安装为 **Windows Service**，且 `Settings → Security → Permissions` 中的 **Enable privacy mode** 保持开启；连接并解锁桌面后将自动黑屏并屏蔽本地物理键鼠，断开/掉网/合盖后自动零闪屏锁屏；
-   - 按需勾选 **Hide connection management window（E2 已解锁）**；
+   - **出发前 / 在工位时**用随身设备连一次被控电脑并勾选 **Trust this device**——外出后随身设备凭加密 Device Token + 强密码直连，任何陌生设备即使拿到密码也无法登入。
+5. **工位/家用隐私防偷窥与自动锁屏（本 Fork P1/P2/P3 已内置）**：
+   - Windows 被控端确保已安装为 **Windows Service**，且 `Settings → Security → Permissions` 中的 **Enable privacy mode** 保持开启；连接并解锁桌面后将自动黑屏并屏蔽本地物理键鼠（公司同事或家人经过看不到画面也动不了鼠标键盘），断开 / 酒店 Wi-Fi 掉线 / 突然合盖后自动零闪屏锁屏；
+   - 按需勾选 **Hide connection management window（E2 已解锁）**，减少工位屏幕提示干扰；
    - Android 被控端开启无障碍服务后，断开远控将自动触发 `GLOBAL_ACTION_LOCK_SCREEN` 锁屏熄屏。
 6. **保持关闭不安全开关**：确保 `Allow insecure TLS fallback` 关闭、桌面端禁止远程修改 Settings。
 
 ---
 
-### Step 5：跨学期长期无人值守防失联（家中设备双三保险）
+### Step 5：长期外出 / 跨学期无人值守防失联（双三保险）
 
-#### 家中 Windows PC（三保险）
-1. **防断电停机（BIOS + WoL）**：主板 BIOS 开启 **`Restore on AC Power Loss = Power On`**（小区停电复电自动开机）；同时开启网卡 **Wake-on-LAN (WoL)**，万一误点关机，可在学校连上 WireGuard 后打开 NAS 或路由器后台向台式机 MAC 发送魔术包一键远程开机。
-2. **防锁屏/重启掉线（Service 模式）**：安装 RustDesk Windows 版时务必点击 **Install** 安装为**系统服务（Windows Service）**，锁屏界面/刚开机未登录前即可直接远控输密码；电源计划设为 **永不休眠（Never Sleep）**。
+#### Windows 主力机 / 办公电脑（三保险）
+1. **防断电停机（BIOS + WoL）**：主板 BIOS 开启 **`Restore on AC Power Loss = Power On`**（停电复电自动开机）；同时开启网卡 **Wake-on-LAN (WoL)**，万一误点关机，连上 WireGuard 后打开 NAS 或路由器后台向电脑 MAC 发送魔术包一键远程开机。
+2. **防锁屏/重启掉线（Service 模式）**：安装 RustDesk Windows 版时务必点击 **Install** 安装为**系统服务（Windows Service）**，锁屏界面/刚开机未登录前即可直接远控输密码解锁，解锁后 `P1` 自动接管隐私黑屏；电源计划设为 **永不休眠（Never Sleep）**。
 3. **应急第二通道（内网 RDP）**：在 Windows 专业版开启远程桌面（RDP，仅限局域网，**绝不映射公网 3389**）——连上 WireGuard 后，即使 RustDesk 进程意外崩溃也能通过 `mstsc` 连内网 IP 救回。
 
-#### 家中 Android 备用机（三保险）
-1. **供电与电池保护**：用数据线常连家中 Windows PC 的 USB 口持续供电，系统开启电池保护/充电上限（如 80%）防止长期满电鼓包。
-2. **彻底免重启重新点“允许录屏”弹窗**：离家前在家里 Windows 上执行一次 ADB 授权：
+#### Android 备用机（三保险）
+1. **供电与电池保护**：用数据线常连 Windows PC 的 USB 口持续供电，系统开启电池保护/充电上限（如 80%）防止长期满电鼓包。
+2. **彻底免重启重新点“允许录屏”弹窗**：离家/出发前在 Windows 上执行一次 ADB 授权：
    ```powershell
    adb shell appops set com.carriez.flutter_hbb PROJECT_MEDIA allow
    ```
    并在手机系统设置里：关闭电池优化（设为**不受限制**）、允许自启动与后台弹出界面、多任务界面加锁、开启无障碍辅助服务。
-3. **终极有线救命兜底 & 物理熄屏操作（`scrcpy`）**：因手机已通过 USB 连在家中 Windows 上并开启了 USB 调试（勾选始终信任本机），哪怕跨学期期间安卓系统升级或杀后台导致 RustDesk 掉线，你随时从学校远控家中 Windows → 打开 `scrcpy` 即可直接在电脑屏幕上操控手机并重新拉起 RustDesk；若希望操作手机时**手机物理屏幕保持完全关闭防偷窥**，只需运行 `scrcpy --turn-screen-off --stay-awake`！
+3. **终极有线救命兜底 & 物理熄屏操作（`scrcpy`）**：因手机已通过 USB 连在 Windows 上并开启了 USB 调试（勾选始终信任本机），哪怕长期外出期间安卓系统升级或杀后台导致 RustDesk 掉线，随时远控 Windows → 打开 `scrcpy` 即可直接在电脑屏幕上操控手机并重新拉起 RustDesk；若希望操作手机时**手机物理屏幕完全熄灭且物理触控失效**，只需运行 `scrcpy --turn-screen-off --stay-awake --power-off-on-close`！
 
 ---
 
@@ -257,15 +267,16 @@ services:
 
 ---
 
-## 3. 校园场景高频故障排查速查表（Troubleshooting）
+## 3. 多场景高频故障排查速查表（Troubleshooting）
 
 | 现象 | 常见原因 | 解决方案 |
 |---|---|---|
-| 在学校连上 WireGuard 后，**打不开教务系统 / 知网 / 校园内网** | 客户端 `AllowedIPs` 填成了 `0.0.0.0/0`（全局代理把校园流量也绕回家了） | 改为 **Split Tunnel**：`AllowedIPs = <家庭网段>/24, <VPN子网>/24`。 |
-| 宿舍/教学楼连 WireGuard **握手一直无响应（无 Latest handshake）** | ① 校园网封锁/限速 UDP；② 路由器未转发对应 UDP 端口；③ DDNS 刚换公网 IP 未刷新 | 先切手机 5G 热点秒测：5G 通而校园 Wi-Fi 不通即校园网封 UDP，切换至 5G 热点或 L2/L3 应急通道；若 5G 也不通，检查路由器 UDP 端口转发与 DDNS 解析 IP。 |
+| 连上 WireGuard 后，**打不开校园内网/知网，或公司/酒店网络异常变慢** | 客户端 `AllowedIPs` 填成了 `0.0.0.0/0`（全局代理把所有流量都绕回目标路由器了） | 改为 **Split Tunnel**：`AllowedIPs = <目标内网网段>/24, <VPN子网>/24`。 |
+| 酒店/咖啡厅/公司访客网/教学楼连 WireGuard **握手无响应（无 Latest handshake）** | ① 当前网络封锁或限速 UDP；② 路由器未转发对应 UDP 端口；③ DDNS 刚换公网 IP 未刷新 | 先切手机 5G 热点秒测：5G 通而当前 Wi-Fi 不通即被防火墙封 UDP，切 5G 热点或启用 L2/L3 应急通道；若 5G 也不通，检查路由器 UDP 转发与 DDNS 解析 IP。 |
+| 远控公司或家里 Windows 电脑时 **没有自动黑屏防偷窥** | ① 被控端未以 **Windows Service（Install）** 运行或权限不足；② 被控端关闭了 `Enable privacy mode`；③ 电脑尚停留在 Windows 锁屏页 | 先输入 Windows PIN/密码解锁进桌面（`P1` 会在解锁后 1 秒内自动黑屏）；确认已安装为 Windows Service 且 `Settings → Security → Permissions → Enable privacy mode` 为开启状态。 |
 | 客户端底部不显示绿点 **Ready** 或报 **Key mismatch** | ① 未先开 WireGuard 却填了 NAS 内网 IP；② `Key` 复制漏掉末尾 `=` 号或多了空格；③ 未重启服务端容器 | 先确认 WireGuard 握手成功，再核对 `id_ed25519.pub` 整行 Base64（通常以 `=` 结尾，共 44 字符）。 |
-| 连家里手机提示「你的国家不支持手机远控」 | 客户端仍连着默认官方服务器 `rs-ny.rustdesk.com`（手机或电脑有一端没填自建 ID Server） | **两端**（控制端 + 被控手机）都必须填入同一个自建 ID Server 与 Key。 |
-| 手机在学校突然连不上或黑屏 | 手机系统重启/清理后台导致 RustDesk 停止或录屏权限重置 | 远控家中 Windows PC → 打开 `scrcpy` 操作有线连接的手机重新启动 RustDesk，必要时补跑一次 `adb appops PROJECT_MEDIA allow`。 |
+| 连安卓手机提示「你的国家不支持手机远控」 | 客户端仍连着默认官方服务器 `rs-ny.rustdesk.com`（手机或电脑有一端没填自建 ID Server） | **两端**（控制端 + 被控手机）都必须填入同一个自建 ID Server 与 Key。 |
+| 备用手机在异地突然连不上或黑屏 | 手机系统重启/清理后台导致 RustDesk 停止或录屏权限重置 | 远控有线连接该手机的 Windows PC → 打开 `scrcpy`（加 `-Sw` 可熄屏操作）重新拉起 RustDesk，必要时补跑一次 `adb appops PROJECT_MEDIA allow`。 |
 | NAS 频繁弹出 NTP 同步失败或存储空间/安全中心告警 | ① 国内连 `pool.ntp.org` 超时；② 系统卷剩余空间不足 5% 会同时触发空间告警与安全中心扫描异常 | ① 将 QNAP NTP 改为 `ntp.aliyun.com`；② 在「存储与快照总管」为过满的卷在线扩容或清理大文件，再运行一次安全中心扫描。 |
 
 ---
