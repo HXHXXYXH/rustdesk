@@ -1009,6 +1009,7 @@ class _ShizukuPrivacyTile extends StatefulWidget {
 }
 
 class _ShizukuPrivacyTileState extends State<_ShizukuPrivacyTile> {
+  static const MethodChannel _channel = MethodChannel('mChannel');
   bool _running = false;
   bool _granted = false;
   bool _enabled = true;
@@ -1021,7 +1022,7 @@ class _ShizukuPrivacyTileState extends State<_ShizukuPrivacyTile> {
 
   Future<void> _refresh() async {
     try {
-      final res = await gFFI.invokeMethod("shizuku_status");
+      final dynamic res = await _channel.invokeMethod("shizuku_status");
       if (res is Map && mounted) {
         setState(() {
           _running = res["running"] == true;
@@ -1041,13 +1042,13 @@ class _ShizukuPrivacyTileState extends State<_ShizukuPrivacyTile> {
       return;
     }
     if (!_granted) {
-      await gFFI.invokeMethod("shizuku_request");
+      await _channel.invokeMethod("shizuku_request");
       Future.delayed(const Duration(seconds: 1), _refresh);
       Future.delayed(const Duration(seconds: 3), _refresh);
       return;
     }
     final next = !_enabled;
-    await gFFI.invokeMethod("shizuku_set_enabled", next);
+    await _channel.invokeMethod("shizuku_set_enabled", next);
     await _refresh();
   }
 
