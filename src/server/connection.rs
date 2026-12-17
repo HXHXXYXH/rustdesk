@@ -424,6 +424,8 @@ pub struct Connection<'a> {
     last_test_delay: Option<Instant>,
     network_delay: u32,
     lock_after_session_end: bool,
+    #[cfg(target_os = "android")]
+    android_privacy_pending: bool,
     show_remote_cursor: bool,
     // by peer
     ip: String,
@@ -668,6 +670,8 @@ impl Connection<'_> {
             last_test_delay: None,
             network_delay: 0,
             lock_after_session_end: true,
+            #[cfg(target_os = "android")]
+            android_privacy_pending: true,
             show_remote_cursor: false,
             follow_remote_cursor: false,
             follow_remote_window: false,
@@ -1295,6 +1299,15 @@ impl Connection<'_> {
                         } else {
                             conn.auto_privacy_pending = false;
                         }
+                    }
+                    #[cfg(target_os = "android")]
+                    if conn.android_privacy_pending
+                        && conn.is_authed_remote_conn()
+                        && conn.keyboard
+                        && !conn.disable_keyboard
+                    {
+                        conn.android_privacy_pending = false;
+                        let _ = scrap::android::call_main_service_set_by_name("privacy_on", None, None);
                     }
                     raii::AuthedConnID::check_wake_lock_on_setting_changed();
                     if let Some((instant, minute)) = conn.auto_disconnect_timer.as_ref() {
@@ -5633,6 +5646,19 @@ impl Connection<'_> {
         } else {
             ipc::Data::Close
         };
+        #[cfg(target_os = "android")]
+        if self.is_authed_remote_conn() {
+            let keep_off = if lock
+                && self.lock_after_session_end
+                && self.keyboard
+                && !self.disable_keyboard
+            {
+                Some("keep_off")
+            } else {
+                None
+            };
+            let _ = scrap::android::call_main_service_set_by_name("privacy_off", keep_off, None);
+        }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let data = ipc::Data::Close;
         self.tx_to_cm.send(data).ok();

@@ -680,6 +680,7 @@ class _PermissionCheckerState extends State<PermissionChecker> {
             serverModel.toggleClipboard,
             enabled: !permissionChangeLocked,
           ),
+          if (isAndroid) const _ShizukuPrivacyTile(),
         ]));
   }
 }
@@ -998,4 +999,82 @@ void showScamWarning(BuildContext context, ServerModel serverModel) {
       return ScamWarningDialog(serverModel: serverModel);
     },
   );
+}
+
+class _ShizukuPrivacyTile extends StatefulWidget {
+  const _ShizukuPrivacyTile({Key? key}) : super(key: key);
+
+  @override
+  State<_ShizukuPrivacyTile> createState() => _ShizukuPrivacyTileState();
+}
+
+class _ShizukuPrivacyTileState extends State<_ShizukuPrivacyTile> {
+  bool _running = false;
+  bool _granted = false;
+  bool _enabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final res = await gFFI.invokeMethod("shizuku_status");
+      if (res is Map && mounted) {
+        setState(() {
+          _running = res["running"] == true;
+          _granted = res["granted"] == true;
+          _enabled = res["enabled"] != false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleTap() async {
+    if (!_running) {
+      await _refresh();
+      if (!_running) {
+        showToast("Shizuku 未运行：远控时将自动使用极暗背光防偷窥兜底；启动 Shizuku 后点击此处授权即可开启物理真熄屏");
+      }
+      return;
+    }
+    if (!_granted) {
+      await gFFI.invokeMethod("shizuku_request");
+      Future.delayed(const Duration(seconds: 1), _refresh);
+      Future.delayed(const Duration(seconds: 3), _refresh);
+      return;
+    }
+    final next = !_enabled;
+    await gFFI.invokeMethod("shizuku_set_enabled", next);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = !_running
+        ? "Shizuku 未运行（自动启用极暗背光兜底 · 点击刷新）"
+        : (!_granted
+            ? "Shizuku 运行中 · 点击一键授权开启物理真熄屏"
+            : (_enabled
+                ? "已就绪 · 远控自动关闭物理屏幕（点击切换）"
+                : "已授权但暂停 · 当前使用极暗背光兜底（点击开启）"));
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: const Text("防偷窥真熄屏 (Shizuku)"),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: _running && _granted
+          ? Switch(
+              value: _enabled,
+              onChanged: (_) => _handleTap(),
+            )
+          : TextButton(
+              onPressed: _handleTap,
+              child: Text(_running ? "授权" : "刷新"),
+            ),
+      onTap: _handleTap,
+    );
+  }
 }

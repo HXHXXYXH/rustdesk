@@ -404,6 +404,17 @@ class MainActivity : FlutterActivity() {
                     rdClipboardManager?.syncClipboard(true)
                     result.success(true)
                 }
+                "shizuku_status" -> {
+                    result.success(AndroidPrivacyHelper.getStatusMap(this))
+                }
+                "shizuku_request" -> {
+                    result.success(AndroidPrivacyHelper.requestShizukuPermission())
+                }
+                "shizuku_set_enabled" -> {
+                    val enabled = call.arguments as? Boolean ?: true
+                    AndroidPrivacyHelper.setShizukuScreenOffEnabled(this, enabled)
+                    result.success(true)
+                }
                 GET_START_ON_BOOT_OPT -> {
                     val prefs = getSharedPreferences(KEY_SHARED_PREFERENCES, MODE_PRIVATE)
                     result.success(prefs.getBoolean(KEY_START_ON_BOOT_OPT, false))

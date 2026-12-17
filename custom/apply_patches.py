@@ -16,11 +16,37 @@ and preserving official update check):
           zero-flash disconnect order (lock Windows workstation BEFORE lifting privacy curtain).
   6. [P3] Android auto-lock on session end via AccessibilityService `GLOBAL_ACTION_LOCK_SCREEN`
           (Android 9+ / API 28+) and expose the toolbar toggle for Android peers.
+  7. [P4] Android Shizuku true physical screen-off (`DisplayPowerUserService` via AIDL calling
+          `DisplayControl`/`SurfaceControl.setDisplayPowerMode(0)` across Android 9-15+) with
+          automatic zero-permission ultra-dim backlight fallback (`0.004f`) + in-app Shizuku tile.
+  8. [P5] Windows Desktop integrated USB Android privacy console (`scrcpy -Sw --power-off-on-close`,
+          auto-download official scrcpy-win64, 1-click ADB `PROJECT_MEDIA` grant & Shizuku activator).
 """
 
 import argparse
 import os
+import shutil
 import sys
+
+
+def install_file(root: str, custom_dir: str, rel_path: str, name: str) -> None:
+    src = os.path.join(custom_dir, "files", rel_path)
+    dst = os.path.join(root, rel_path)
+    if not os.path.isfile(src):
+        raise RuntimeError(f"[{name}] Missing bundled custom file: {src}")
+
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with open(src, "rb") as f:
+        src_bytes = f.read()
+
+    if os.path.isfile(dst):
+        with open(dst, "rb") as f:
+            if f.read() == src_bytes:
+                print(f"[OK] {name} ({rel_path}): already installed")
+                return
+
+    shutil.copyfile(src, dst)
+    print(f"[INSTALLED] {name} ({rel_path})")
 
 
 def patch_file(root: str, rel_path: str, name: str, old: str, new: str) -> None:
@@ -68,7 +94,34 @@ def main() -> int:
     )
     args = parser.parse_args()
     root = os.path.abspath(args.root)
+    custom_dir = os.path.dirname(os.path.abspath(__file__))
     print(f"Applying custom patches to: {root}")
+
+    # 0. Install bundled custom source files (for both fork_master and upstream_release sync)
+    install_file(
+        root,
+        custom_dir,
+        "flutter/lib/desktop/widgets/scrcpy_usb_dialog.dart",
+        "P5-file-scrcpy-dialog",
+    )
+    install_file(
+        root,
+        custom_dir,
+        "flutter/android/app/src/main/aidl/com/carriez/flutter_hbb/IDisplayPowerService.aidl",
+        "P4-file-shizuku-aidl",
+    )
+    install_file(
+        root,
+        custom_dir,
+        "flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/DisplayPowerUserService.kt",
+        "P4-file-shizuku-user-service",
+    )
+    install_file(
+        root,
+        custom_dir,
+        "flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/AndroidPrivacyHelper.kt",
+        "P4-file-android-privacy-helper",
+    )
 
     # 1a. [B1] Android Start service button: bypass 12s ScamWarningDialog
     patch_file(
@@ -502,6 +555,383 @@ def main() -> int:
   if (isDefaultConn && ffiModel.keyboard && !ffiModel.isPeerAndroid) {""",
         """  // lock after session end
   if (isDefaultConn && ffiModel.keyboard) {""",
+    )
+
+    # 7a. [P4] Android Gradle: enable AIDL, bump minSdkVersion 22->24 (required by Shizuku 13.1.5), add Shizuku deps
+    patch_file(
+        root,
+        "flutter/android/app/build.gradle",
+        "P4-gradle-aidl",
+        """android {
+    namespace "com.carriez.flutter_hbb"
+    compileSdkVersion 36""",
+        """android {
+    namespace "com.carriez.flutter_hbb"
+    compileSdkVersion 36
+    buildFeatures {
+        aidl = true
+    }""",
+    )
+
+    patch_file(
+        root,
+        "flutter/android/app/build.gradle",
+        "P4-gradle-minsdk",
+        """        applicationId "com.carriez.flutter_hbb"
+        minSdkVersion 22""",
+        """        applicationId "com.carriez.flutter_hbb"
+        minSdkVersion 24""",
+    )
+
+    patch_file(
+        root,
+        "flutter/android/app/build.gradle",
+        "P4-gradle-shizuku-deps",
+        """    implementation "rustls:rustls-platform-verifier:0.1.1"
+}""",
+        """    implementation "rustls:rustls-platform-verifier:0.1.1"
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+}""",
+    )
+
+    # 7b. [P4] AndroidManifest.xml: declare ShizukuProvider
+    patch_file(
+        root,
+        "flutter/android/app/src/main/AndroidManifest.xml",
+        "P4-manifest-shizuku-provider",
+        """        <service
+            android:name=".FloatingWindowService"
+            android:enabled="true" />""",
+        """        <service
+            android:name=".FloatingWindowService"
+            android:enabled="true" />
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />""",
+    )
+
+    # 7c. [P4] ProGuard rules: keep Shizuku UserService & AIDL stubs from R8 shrinking/obfuscation
+    patch_file(
+        root,
+        "flutter/android/app/proguard-rules",
+        "P4-proguard-shizuku",
+        """-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }""",
+        """-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+
+# Keep Shizuku UserService & AIDL interface for Android physical screen-off (P4)
+-keep class com.carriez.flutter_hbb.DisplayPowerUserService { *; }
+-keep class com.carriez.flutter_hbb.IDisplayPowerService { *; }
+-keep class com.carriez.flutter_hbb.IDisplayPowerService$** { *; }
+-keep class rikka.shizuku.** { *; }""",
+    )
+
+    # 7d. [P4] MainService.kt: handle privacy_on / privacy_off & cleanup on onDestroy
+    patch_file(
+        root,
+        "flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainService.kt",
+        "P4-mainservice-privacy-commands",
+        """            "half_scale" -> {
+                val halfScale = arg1.toBoolean()""",
+        """            "privacy_on" -> {
+                Log.d(logTag, "from rust:privacy_on")
+                AndroidPrivacyHelper.enterPrivacyMode(this)
+            }
+            "privacy_off" -> {
+                Log.d(logTag, "from rust:privacy_off ($arg1)")
+                AndroidPrivacyHelper.exitPrivacyMode(this, arg1 == "keep_off")
+            }
+            "half_scale" -> {
+                val halfScale = arg1.toBoolean()""",
+    )
+
+    patch_file(
+        root,
+        "flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainService.kt",
+        "P4-mainservice-ondestroy-cleanup",
+        """    override fun onDestroy() {
+        checkMediaPermission()
+        stopService(Intent(this, FloatingWindowService::class.java))
+        super.onDestroy()
+    }""",
+        """    override fun onDestroy() {
+        AndroidPrivacyHelper.exitPrivacyMode(this, false)
+        checkMediaPermission()
+        stopService(Intent(this, FloatingWindowService::class.java))
+        super.onDestroy()
+    }""",
+    )
+
+    # 7e. [P4] MainActivity.kt: expose Shizuku status/request/toggle over mChannel
+    patch_file(
+        root,
+        "flutter/android/app/src/main/kotlin/com/carriez/flutter_hbb/MainActivity.kt",
+        "P4-mainactivity-shizuku-channel",
+        """                "try_sync_clipboard" -> {
+                    rdClipboardManager?.syncClipboard(true)
+                    result.success(true)
+                }""",
+        """                "try_sync_clipboard" -> {
+                    rdClipboardManager?.syncClipboard(true)
+                    result.success(true)
+                }
+                "shizuku_status" -> {
+                    result.success(AndroidPrivacyHelper.getStatusMap(this))
+                }
+                "shizuku_request" -> {
+                    result.success(AndroidPrivacyHelper.requestShizukuPermission())
+                }
+                "shizuku_set_enabled" -> {
+                    val enabled = call.arguments as? Boolean ?: true
+                    AndroidPrivacyHelper.setShizukuScreenOffEnabled(this, enabled)
+                    result.success(true)
+                }""",
+    )
+
+    # 7f. [P4] Rust connection.rs: auto-trigger Android privacy_on on interactive session & privacy_off on close
+    patch_file(
+        root,
+        "src/server/connection.rs",
+        "P4-rust-connection-field",
+        """    lock_after_session_end: bool,
+    show_remote_cursor: bool,""",
+        """    lock_after_session_end: bool,
+    #[cfg(target_os = "android")]
+    android_privacy_pending: bool,
+    show_remote_cursor: bool,""",
+    )
+
+    patch_file(
+        root,
+        "src/server/connection.rs",
+        "P4-rust-connection-init",
+        """            show_remote_cursor: false,
+            follow_remote_cursor: false,""",
+        """            #[cfg(target_os = "android")]
+            android_privacy_pending: true,
+            show_remote_cursor: false,
+            follow_remote_cursor: false,""",
+    )
+
+    patch_file(
+        root,
+        "src/server/connection.rs",
+        "P4-rust-android-privacy-tick",
+        """                    raii::AuthedConnID::check_wake_lock_on_setting_changed();""",
+        """                    #[cfg(target_os = "android")]
+                    if conn.android_privacy_pending
+                        && conn.is_authed_remote_conn()
+                        && conn.keyboard
+                        && !conn.disable_keyboard
+                    {
+                        conn.android_privacy_pending = false;
+                        let _ = scrap::android::call_main_service_set_by_name("privacy_on", None, None);
+                    }
+                    raii::AuthedConnID::check_wake_lock_on_setting_changed();""",
+    )
+
+    patch_file(
+        root,
+        "src/server/connection.rs",
+        "P4-rust-android-on-close-privacy-off",
+        """        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let data = ipc::Data::Close;""",
+        """        #[cfg(target_os = "android")]
+        if self.is_authed_remote_conn() {
+            let keep_off = if lock
+                && self.lock_after_session_end
+                && self.keyboard
+                && !self.disable_keyboard
+            {
+                Some("keep_off")
+            } else {
+                None
+            };
+            let _ = scrap::android::call_main_service_set_by_name("privacy_off", keep_off, None);
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let data = ipc::Data::Close;""",
+    )
+
+    # 7g. [P4] Android UI: add Shizuku true physical screen-off status & authorization row in Permissions card
+    patch_file(
+        root,
+        "flutter/lib/mobile/pages/server_page.dart",
+        "P4-android-ui-shizuku-row",
+        """          PermissionRow(
+            translate("Enable clipboard"),
+            serverModel.clipboardOk,
+            serverModel.toggleClipboard,
+            enabled: !permissionChangeLocked,
+          ),
+        ]));""",
+        """          PermissionRow(
+            translate("Enable clipboard"),
+            serverModel.clipboardOk,
+            serverModel.toggleClipboard,
+            enabled: !permissionChangeLocked,
+          ),
+          if (isAndroid) const _ShizukuPrivacyTile(),
+        ]));""",
+    )
+
+    patch_file(
+        root,
+        "flutter/lib/mobile/pages/server_page.dart",
+        "P4-android-ui-shizuku-widget",
+        """void showScamWarning(BuildContext context, ServerModel serverModel) {
+  showDialog(
+    context: context,
+    builder: (BuildContext context) {
+      return ScamWarningDialog(serverModel: serverModel);
+    },
+  );
+}""",
+        """void showScamWarning(BuildContext context, ServerModel serverModel) {
+  showDialog(
+    context: context,
+    builder: (BuildContext context) {
+      return ScamWarningDialog(serverModel: serverModel);
+    },
+  );
+}
+
+class _ShizukuPrivacyTile extends StatefulWidget {
+  const _ShizukuPrivacyTile({Key? key}) : super(key: key);
+
+  @override
+  State<_ShizukuPrivacyTile> createState() => _ShizukuPrivacyTileState();
+}
+
+class _ShizukuPrivacyTileState extends State<_ShizukuPrivacyTile> {
+  bool _running = false;
+  bool _granted = false;
+  bool _enabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final res = await gFFI.invokeMethod("shizuku_status");
+      if (res is Map && mounted) {
+        setState(() {
+          _running = res["running"] == true;
+          _granted = res["granted"] == true;
+          _enabled = res["enabled"] != false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleTap() async {
+    if (!_running) {
+      await _refresh();
+      if (!_running) {
+        showToast("Shizuku 未运行：远控时将自动使用极暗背光防偷窥兜底；启动 Shizuku 后点击此处授权即可开启物理真熄屏");
+      }
+      return;
+    }
+    if (!_granted) {
+      await gFFI.invokeMethod("shizuku_request");
+      Future.delayed(const Duration(seconds: 1), _refresh);
+      Future.delayed(const Duration(seconds: 3), _refresh);
+      return;
+    }
+    final next = !_enabled;
+    await gFFI.invokeMethod("shizuku_set_enabled", next);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = !_running
+        ? "Shizuku 未运行（自动启用极暗背光兜底 · 点击刷新）"
+        : (!_granted
+            ? "Shizuku 运行中 · 点击一键授权开启物理真熄屏"
+            : (_enabled
+                ? "已就绪 · 远控自动关闭物理屏幕（点击切换）"
+                : "已授权但暂停 · 当前使用极暗背光兜底（点击开启）"));
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: const Text("防偷窥真熄屏 (Shizuku)"),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: _running && _granted
+          ? Switch(
+              value: _enabled,
+              onChanged: (_) => _handleTap(),
+            )
+          : TextButton(
+              onPressed: _handleTap,
+              child: Text(_running ? "授权" : "刷新"),
+            ),
+      onTap: _handleTap,
+    );
+  }
+}""",
+    )
+
+    # 8. [P5] Windows Desktop Home: integrate 1-click USB Android privacy console (scrcpy)
+    patch_file(
+        root,
+        "flutter/lib/desktop/pages/desktop_home_page.dart",
+        "P5-win-scrcpy-import",
+        """import '../widgets/button.dart';""",
+        """import '../widgets/button.dart';
+import '../widgets/scrcpy_usb_dialog.dart';""",
+    )
+
+    patch_file(
+        root,
+        "flutter/lib/desktop/pages/desktop_home_page.dart",
+        "P5-win-scrcpy-button-slot",
+        """      if (!isOutgoingOnly) buildIDBoard(context),
+      if (!isOutgoingOnly) buildPasswordBoard(context),""",
+        """      if (!isOutgoingOnly) buildIDBoard(context),
+      if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (isWindows) buildScrcpyUsbButton(context),""",
+    )
+
+    patch_file(
+        root,
+        "flutter/lib/desktop/pages/desktop_home_page.dart",
+        "P5-win-scrcpy-button-builder",
+        """  buildRightPane(BuildContext context) {""",
+        """  Widget buildScrcpyUsbButton(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: Tooltip(
+          message: 'USB 安卓物理真熄屏操控 (scrcpy -Sw) & 一键 ADB 授权/激活 Shizuku',
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              alignment: Alignment.centerLeft,
+            ),
+            icon: const Icon(Icons.smartphone, size: 16),
+            label: const Text(
+              'USB 手机熄屏',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13),
+            ),
+            onPressed: () => showScrcpyUsbControlDialog(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  buildRightPane(BuildContext context) {""",
     )
 
     # Optional [E4]: Keep :21114 port on https:// API URLs

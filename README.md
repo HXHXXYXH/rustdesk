@@ -86,13 +86,15 @@ flowchart TD
 | **P1** | Windows 远控自动启用防偷窥隐私黑屏 + 锁本地键鼠 | `src/server/connection.rs` | 远控接入并解锁 Windows 桌面后（1 秒内自动触发，支持从锁屏解码切换至桌面时最多 3 次自动重试），自动拉起原生 Privacy Mode 1（`WDA_EXCLUDEFROMCAPTURE` 全黑置顶遮罩 + `WH_KEYBOARD_LL`/`WH_MOUSE_LL` 底层拦截本地物理鼠标键盘）：**物理显示器全黑且本地键鼠失效，远端控制画面 100% 清晰流畅**。控制端工具栏可随时手动临时关闭，被控端关闭 `Enable privacy mode` 权限则自动尊重不启用。 |
 | **P2** | 全平台默认开启断开自动锁屏 + Windows 零闪屏锁屏时序 | `src/server/connection.rs`、`src/common.rs` | 被控端与控制端默认开启 `Lock after session end`（工具栏仍可单次取消勾选）；仅对交互式远控会话生效（文件传输/端口转发/纯观看模式不误锁）；不仅涵盖正常断开与超时，**连校园 Wi-Fi 突然中断或直接合盖导致的视频/消息发送异常也会自动锁屏**；Windows 端强制采用 **先锁屏 + 保持黑屏遮罩 350ms → 再撤掉遮罩** 顺序，实现 **黑屏 → Windows 锁屏界面 零桌面闪屏切换**。 |
 | **P3** | Android 远控结束自动锁屏熄屏（API 28+） | `src/server/connection.rs`、`MainService.kt`、`flutter/lib/common/widgets/toolbar.dart` | 补齐原版 RustDesk 在 Android 端跳过 `lock_screen()` 的短板：断开远控时自动通过已开启的无障碍服务调用系统 `GLOBAL_ACTION_LOCK_SCREEN` 立即锁屏并熄屏，同时在控制端工具栏放开 Android 设备的 `Lock after session end` 开关（无需额外权限）。 |
+| **P4** | Android 端 Shizuku 真物理熄屏 + 极暗背光防偷窥兜底 | `AndroidPrivacyHelper.kt`、`DisplayPowerUserService.kt`、`IDisplayPowerService.aidl`、`MainService.kt`、`MainActivity.kt`、`server_page.dart`、`src/server/connection.rs` | 远控接入 Android 时自动启用防偷窥：<br>• 若手机已运行并授权 **Shizuku**（可在 Android 共享页面一键授权/开关），自动通过 `UID 2000` UserService 调用与 `scrcpy` 同款的 `DisplayControl`/`SurfaceControl.setDisplayPowerMode(0)`（兼容 Android 9–15+）直接关闭物理屏幕面板供电；<br>• 若未启用 Shizuku 或遇到特定 ROM 限制，自动无缝降级为 1×1 透明悬浮窗将物理背光压低至 `0.4%` 极暗（不影响远端录屏清晰度与无障碍操控），断开时清理并配合 `P3` 自动锁屏。 |
+| **P5** | Windows 端原生集成 USB 安卓真熄屏控制台（`scrcpy` + ADB 助手） | `flutter/lib/desktop/widgets/scrcpy_usb_dialog.dart`、`flutter/lib/desktop/pages/desktop_home_page.dart` | 在 RustDesk Windows 首页左侧栏直接内置 **「USB 手机熄屏」** 入口：一键拉起官方 `scrcpy --turn-screen-off --stay-awake --power-off-on-close`（手机物理真黑屏 + 物理触摸断电，关窗自动锁屏），内置 **自动下载官方 `scrcpy-win64`**、**一键 ADB 授予 RustDesk 永久录屏（`PROJECT_MEDIA allow`）** 以及 **一键 USB 激活手机 Shizuku**。 |
 | **E4（可选）** | 允许 HTTPS API 保留 `:21114` 端口 | `custom/apply_patches.py --allow-https-21114` | **默认关闭**；仅当你自建 HTTPS API 且必须使用 `21114` 端口时，在手动触发 Workflow 时勾选开启即可。 |
 | **安全保留** | 防暴力破解 Rate Limit、未认证连接上限、防远程篡改 Settings、官方更新检查 | 保持原版未修改 | 确保个人自建客户端不降低任何原版抗攻击能力。 |
 
 > [!NOTE]
 > **关于「远控期间被控端保持锁屏/防偷窥」的操作系统原理说明**：
 > - **Windows 端（P1 + P2）**：Windows 内核不允许在 `Winlogon` 锁屏界面里直接运行交互式桌面应用，因此行业唯一完美解即 **Privacy Mode（隐私黑屏 + 屏蔽本地物理键鼠）**。本定制版在检测到你解锁 Windows 锁屏进入桌面后自动无感开启黑屏遮罩并封锁本地键鼠，操控结束后先锁屏再撤黑幕，家里旁边有人经过时既看不到画面也动不了鼠标键盘。
-> - **Android 端（P3 + `scrcpy` 进阶技巧）**：Android 系统的 `MediaProjection` 录屏直接采集物理合成帧，系统 API 没有类似 Windows `WDA_EXCLUDEFROMCAPTURE` 的“本地黑屏但远端可见”机制。本定制版已实现 **操控结束瞬间自动锁屏熄屏（P3）**；若希望**操控期间手机物理屏幕也完全黑屏**，建议从家中 Windows PC 通过 USB 运行 `scrcpy --turn-screen-off --stay-awake` 操控手机，即可在物理关屏状态下完整操作安卓！
+> - **Android 端（P3 + P4 + P5）**：普通 Android App 沙箱无法直接给物理屏幕断电，因此本定制版提供**三层渐进方案**：① 默认断开瞬间自动锁屏熄屏（`P3`）+ 远控期间自动将物理背光压至 `0.4%` 极暗兜底（`P4`，零额外权限）；② 若手机开启并授权 **Shizuku**，可直接在 Android `Permissions` 页一键启用 **Shizuku 物理真熄屏（`P4`）**；③ 对 USB 常连 Windows PC 的备用安卓机，直接点 RustDesk Windows 首页左侧的 **「USB 手机熄屏」（`P5`）** 即可一键调用官方 `scrcpy -Sw --power-off-on-close` 实现零折腾物理真熄屏 + 物理触控断电，并支持一键 ADB 永久录屏授权与激活 Shizuku！
 
 ---
 

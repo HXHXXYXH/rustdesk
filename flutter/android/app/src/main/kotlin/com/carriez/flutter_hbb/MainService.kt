@@ -180,6 +180,14 @@ class MainService : Service() {
                     }
                 }
             }
+            "privacy_on" -> {
+                Log.d(logTag, "from rust:privacy_on")
+                AndroidPrivacyHelper.enterPrivacyMode(this)
+            }
+            "privacy_off" -> {
+                Log.d(logTag, "from rust:privacy_off ($arg1)")
+                AndroidPrivacyHelper.exitPrivacyMode(this, arg1 == "keep_off")
+            }
             "half_scale" -> {
                 val halfScale = arg1.toBoolean()
                 if (isHalfScale != halfScale) {
@@ -270,6 +278,7 @@ class MainService : Service() {
     }
 
     override fun onDestroy() {
+        AndroidPrivacyHelper.exitPrivacyMode(this, false)
         checkMediaPermission()
         stopService(Intent(this, FloatingWindowService::class.java))
         super.onDestroy()

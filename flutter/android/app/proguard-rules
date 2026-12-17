@@ -5,3 +5,9 @@
 
 # Keep rustls-platform-verifier classes for JNI
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+
+# Keep Shizuku UserService & AIDL interface for Android physical screen-off (P4)
+-keep class com.carriez.flutter_hbb.DisplayPowerUserService { *; }
+-keep class com.carriez.flutter_hbb.IDisplayPowerService { *; }
+-keep class com.carriez.flutter_hbb.IDisplayPowerService$** { *; }
+-keep class rikka.shizuku.** { *; }
