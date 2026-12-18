@@ -1,6 +1,7 @@
 <p align="center">
-  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop" width="320"><br>
-  <strong>RustDesk 多场景自建定制版（防偷窥隐私黑屏 + 自动锁屏）& 全链路系统部署教程</strong><br><br>
+  <img src="res/logo-header.svg" alt="RustDesk Unattended - Privacy-First Remote Desktop" width="320"><br>
+  <strong>RustDesk Unattended · 无人值守隐私远控定制版</strong><br>
+  <sub>Privacy-First Unattended Self-Hosted RustDesk (Auto Privacy Screen · Auto-Lock · Shizuku &amp; scrcpy · One-Click &amp; AI Deploy)</sub><br><br>
   <a href="../../releases/latest"><strong>📦 直接下载最新版 (Releases)</strong></a> •
   <a href="#-快速开始3-种上手方案"><strong>⚡ 一键部署 / AI 部署</strong></a> •
   <a href="#1-原理解析与本-fork-源码改动清单">🔧 定制补丁 (B1–P5)</a> •
@@ -49,7 +50,7 @@
 sh custom/deploy-server.sh
 
 # 方式二：Linux VPS / NAS 终端单行远程一键部署（可先下载审阅再执行）
-curl -fsSL https://raw.githubusercontent.com/HXHXXYXH/rustdesk/master/custom/deploy-server.sh -o deploy-server.sh
+curl -fsSL https://raw.githubusercontent.com/HXHXXYXH/rustdesk-unattended/master/custom/deploy-server.sh -o deploy-server.sh
 # 可选：自定义数据目录（威联通第 2 卷默认自动识别为 /share/CACHEDEV2_DATA/rustdesk，普通 Linux 默认 /opt/rustdesk-server）
 RUSTDESK_DIR=/opt/rustdesk-server sh deploy-server.sh
 ```
@@ -71,7 +72,7 @@ chmod +x install.sh
 
 #### 场景 3A：让 AI 帮你从零部署整套自建远控（NAS / VPS + WireGuard + 客户端加固）
 ```text
-请先阅读仓库 https://github.com/HXHXXYXH/rustdesk 的 README.md 与 custom/deploy-server.sh。
+请先阅读仓库 https://github.com/HXHXXYXH/rustdesk-unattended 的 README.md 与 custom/deploy-server.sh。
 我的环境与需求如下：
 - 服务端设备：【填写：如 QNAP NAS / 群晖 / Ubuntu VPS，架构 x86_64 或 arm64】
 - 是否有公网 IP：【填写：有家宽公网 IP / 无公网 IP / 有云服务器公网 IP】
