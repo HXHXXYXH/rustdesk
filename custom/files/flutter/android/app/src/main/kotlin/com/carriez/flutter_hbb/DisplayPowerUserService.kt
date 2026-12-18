@@ -1,5 +1,6 @@
 package com.carriez.flutter_hbb
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.os.IBinder
@@ -16,6 +17,7 @@ import kotlin.system.exitProcess
  * keeping the OS awake and virtual display streaming cleanly.
  */
 @Keep
+@SuppressLint("PrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi", "DiscouragedPrivateApi")
 class DisplayPowerUserService : IDisplayPowerService.Stub {
 
     @Keep
