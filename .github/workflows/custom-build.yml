@@ -26,9 +26,13 @@ on:
         type: boolean
         default: false
       force_build:
-        description: "即使 Release 已存在也强制重新编译"
+        description: "即使该上游版本已有 Release 也强制生成新修订号（rN+1）重新编译"
         type: boolean
         default: true
+      revision:
+        description: "可选修订号：留空自动递增（r1, r2...）；填数字（如 1）可定向更新 v<版本>-r1"
+        type: string
+        default: ""
 
 concurrency:
   group: custom-build-${{ github.ref }}
@@ -51,6 +55,7 @@ jobs:
       checkout_ref: ${{ steps.plan.outputs.checkout_ref }}
       release_tag: ${{ steps.plan.outputs.release_tag }}
       release_name: ${{ steps.plan.outputs.release_name }}
+      artifact_version: ${{ steps.plan.outputs.artifact_version }}
       app_version: ${{ steps.meta.outputs.app_version }}
       rust_version: ${{ steps.meta.outputs.rust_version }}
       sciter_rust_version: ${{ steps.meta.outputs.sciter_rust_version }}
@@ -84,6 +89,7 @@ jobs:
           INPUT_WINDOWS: ${{ inputs.build_windows }}
           INPUT_ALLOW_21114: ${{ inputs.allow_https_21114 }}
           INPUT_FORCE: ${{ inputs.force_build }}
+          INPUT_REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "schedule" ]; then
@@ -92,17 +98,38 @@ jobs:
             BUILD_WINDOWS="true"
             ALLOW_21114="false"
             FORCE_BUILD="false"
+            PINNED_REV=""
           else
             MODE="$INPUT_SOURCE"
             BUILD_ANDROID="${INPUT_ANDROID:-true}"
             BUILD_WINDOWS="${INPUT_WINDOWS:-true}"
             ALLOW_21114="${INPUT_ALLOW_21114:-false}"
             FORCE_BUILD="${INPUT_FORCE:-true}"
+            PINNED_REV="${INPUT_REVISION:-}"
           fi
 
           echo "build_android=$BUILD_ANDROID" >> "$GITHUB_OUTPUT"
           echo "build_windows=$BUILD_WINDOWS" >> "$GITHUB_OUTPUT"
           echo "allow_https_21114=$ALLOW_21114" >> "$GITHUB_OUTPUT"
+
+          resolve_revision() {
+            local base_ver="$1"
+            local pinned="$2"
+            local repo="${{ github.repository }}"
+            if [ -n "$pinned" ]; then
+              local clean="${pinned#r}"
+              clean="${clean#R}"
+              if ! echo "$clean" | grep -Eq '^[0-9]+$'; then
+                echo "::error::Invalid revision '${pinned}' (expected positive integer like 1 or r1)"
+                exit 1
+              fi
+              echo "PINNED:$clean"
+              return
+            fi
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${repo}/releases?per_page=100" \
+              | python3 -c 'import json, re, sys; base = sys.argv[1]; pat = re.compile(r"^v" + re.escape(base) + r"-r([0-9]+)$"); nums = [int(m.group(1)) for r in json.load(sys.stdin) if (m := pat.match(r.get("tag_name", "")))]; print(f"MAX:{max(nums, default=0)}")' "$base_ver"
+          }
 
           if [ "$MODE" = "upstream_release" ]; then
             UPSTREAM_TAG=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
@@ -117,27 +144,47 @@ jobs:
               echo "::error::Failed to resolve upstream release tag"
               exit 1
             fi
-            REL_TAG="custom-${UPSTREAM_TAG}"
-            REL_NAME="RustDesk Custom (${UPSTREAM_TAG})"
+            BASE_VER="${UPSTREAM_TAG#v}"
+            REV_INFO=$(resolve_revision "$BASE_VER" "$PINNED_REV")
+            if [[ "$REV_INFO" == PINNED:* ]]; then
+              REV="${REV_INFO#PINNED:}"
+              SHOULD_BUILD="true"
+            else
+              MAX_REV="${REV_INFO#MAX:}"
+              if [ "$MAX_REV" -gt 0 ] && [ "$FORCE_BUILD" != "true" ]; then
+                echo "Upstream ${UPSTREAM_TAG} already released as v${BASE_VER}-r${MAX_REV}; skipping build."
+                REV="$MAX_REV"
+                SHOULD_BUILD="false"
+              else
+                REV=$((MAX_REV + 1))
+                SHOULD_BUILD="true"
+              fi
+            fi
+            ARTIFACT_VER="${BASE_VER}-r${REV}"
+            REL_TAG="v${ARTIFACT_VER}"
+            REL_NAME="RustDesk v${ARTIFACT_VER}"
             echo "checkout_repo=rustdesk/rustdesk" >> "$GITHUB_OUTPUT"
             echo "checkout_ref=${UPSTREAM_TAG}" >> "$GITHUB_OUTPUT"
+            echo "artifact_version=${ARTIFACT_VER}" >> "$GITHUB_OUTPUT"
             echo "release_tag=${REL_TAG}" >> "$GITHUB_OUTPUT"
             echo "release_name=${REL_NAME}" >> "$GITHUB_OUTPUT"
-
-            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GH_TOKEN" \
-              "https://api.github.com/repos/${{ github.repository }}/releases/tags/${REL_TAG}")
-            if [ "$HTTP_CODE" = "200" ] && [ "$FORCE_BUILD" != "true" ]; then
-              echo "Release ${REL_TAG} already exists; skipping build."
-              echo "should_build=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "should_build=true" >> "$GITHUB_OUTPUT"
-            fi
+            echo "should_build=${SHOULD_BUILD}" >> "$GITHUB_OUTPUT"
           else
             VER=$(python3 custom/resolve_upstream.py --target-root . | awk -F= '$1=="app_version"{print $2}')
-            REL_TAG="custom-v${VER}"
-            REL_NAME="RustDesk Custom (Fork v${VER})"
+            BASE_VER="${VER#v}"
+            REV_INFO=$(resolve_revision "$BASE_VER" "$PINNED_REV")
+            if [[ "$REV_INFO" == PINNED:* ]]; then
+              REV="${REV_INFO#PINNED:}"
+            else
+              MAX_REV="${REV_INFO#MAX:}"
+              REV=$((MAX_REV + 1))
+            fi
+            ARTIFACT_VER="${BASE_VER}-r${REV}"
+            REL_TAG="v${ARTIFACT_VER}"
+            REL_NAME="RustDesk v${ARTIFACT_VER}"
             echo "checkout_repo=${{ github.repository }}" >> "$GITHUB_OUTPUT"
             echo "checkout_ref=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "artifact_version=${ARTIFACT_VER}" >> "$GITHUB_OUTPUT"
             echo "release_tag=${REL_TAG}" >> "$GITHUB_OUTPUT"
             echo "release_name=${REL_NAME}" >> "$GITHUB_OUTPUT"
             echo "should_build=true" >> "$GITHUB_OUTPUT"
@@ -443,7 +490,7 @@ jobs:
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-          VERSION: ${{ needs.resolve.outputs.app_version }}
+          ARTIFACT_VERSION: ${{ needs.resolve.outputs.artifact_version }}
         run: |
           export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
           sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
@@ -462,7 +509,7 @@ jobs:
           done
           popd
           mkdir -p signed-apk
-          mv flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "signed-apk/rustdesk-${VERSION}-custom-arm64-v8a.apk"
+          mv flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "signed-apk/rustdesk-${ARTIFACT_VERSION}-arm64-v8a.apk"
 
       - name: Setup Android build-tools version
         if: env.HAS_ANDROID_SIGNING_KEY == 'true'
@@ -641,7 +688,7 @@ jobs:
       - name: Pack standalone Windows x86_64 EXE
         shell: bash
         env:
-          VERSION: ${{ needs.resolve.outputs.app_version }}
+          ARTIFACT_VERSION: ${{ needs.resolve.outputs.artifact_version }}
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
@@ -649,7 +696,7 @@ jobs:
           python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
           popd
           mkdir -p ./SignOutput
-          mv ./target/release/rustdesk-portable-packer.exe "./SignOutput/rustdesk-${VERSION}-custom-x86_64.exe"
+          mv ./target/release/rustdesk-portable-packer.exe "./SignOutput/rustdesk-${ARTIFACT_VERSION}-x86_64.exe"
 
       - name: Upload Windows EXE Artifact
         uses: actions/upload-artifact@v4
@@ -673,14 +720,32 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: List Release files
-        run: ls -lh dist
+      - name: Generate Release Notes & SHA-256 Checksums
+        shell: bash
+        run: |
+          ls -lh dist
+          {
+            echo "## RustDesk ${{ needs.resolve.outputs.release_tag }}"
+            echo ""
+            echo "- **Source**: \`${{ needs.resolve.outputs.checkout_repo }}@${{ needs.resolve.outputs.checkout_ref }}\` (upstream version \`${{ needs.resolve.outputs.app_version }}\`)"
+            echo "- **Included Patches**: \`B1\` (Android skip 12s scam dialog) · \`B2\` (Android simplified start) · \`E2\` (Desktop \`hide_cm\`) · \`P1\` (Windows auto privacy black-screen + local input lock) · \`P2\` (default post-session & drop zero-flash lock) · \`P3\` (Android auto-lock on disconnect) · \`P4\` (Android Shizuku display power-off + dim fallback) · \`P5\` (Windows integrated \`scrcpy\` USB privacy console)"
+            if [ "${{ needs.resolve.outputs.allow_https_21114 }}" = "true" ]; then
+              echo "- **Optional Patch**: \`E4\` (\`:21114\` HTTPS API port preserved)"
+            fi
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo '```text'
+            (cd dist && sha256sum *)
+            echo '```'
+          } > release_notes.md
+          cat release_notes.md
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.resolve.outputs.release_tag }}
           name: ${{ needs.resolve.outputs.release_name }}
+          body_path: release_notes.md
           prerelease: false
           files: |
             dist/*
