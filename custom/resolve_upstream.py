@@ -18,6 +18,16 @@ def read_text(path: str) -> str:
         return f.read()
 
 
+def read_workflow_ref(target_root: str, filename: str) -> str:
+    """Read upstream workflow YAML from .github/workflows/ (upstream_release mode)
+    or .github/upstream-workflow-refs/ (cleaned fork_master mode)."""
+    for subdir in ("workflows", "upstream-workflow-refs"):
+        p = os.path.join(target_root, ".github", subdir, filename)
+        if os.path.isfile(p):
+            return read_text(p)
+    return ""
+
+
 def extract_env(text: str, key: str, default: str) -> str:
     m = re.search(rf'^\s*{re.escape(key)}:\s*["\']?([^"\'#\r\n]+?)["\']?\s*(?:#.*)?$', text, re.MULTILINE)
     return m.group(1).strip() if m else default
@@ -38,9 +48,9 @@ def main() -> int:
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
     args = parser.parse_args()
 
-    fb = read_text(os.path.join(args.target_root, ".github", "workflows", "flutter-build.yml"))
-    br = read_text(os.path.join(args.target_root, ".github", "workflows", "bridge.yml"))
-    tm = read_text(os.path.join(args.target_root, ".github", "workflows", "third-party-RustDeskTempTopMostWindow.yml"))
+    fb = read_workflow_ref(args.target_root, "flutter-build.yml")
+    br = read_workflow_ref(args.target_root, "bridge.yml")
+    tm = read_workflow_ref(args.target_root, "third-party-RustDeskTempTopMostWindow.yml")
 
     outputs = {
         "app_version": extract_env(fb, "VERSION", "1.5.5"),
