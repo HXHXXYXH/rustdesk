@@ -725,15 +725,43 @@ jobs:
         run: |
           ls -lh dist
           {
-            echo "## RustDesk ${{ needs.resolve.outputs.release_tag }}"
+            echo "## RustDesk ${{ needs.resolve.outputs.release_tag }}（中英双语发布说明 / Bilingual Release Notes）"
             echo ""
-            echo "- **Source**: \`${{ needs.resolve.outputs.checkout_repo }}@${{ needs.resolve.outputs.checkout_ref }}\` (upstream version \`${{ needs.resolve.outputs.app_version }}\`)"
-            echo "- **Included Patches**: \`B1\` (Android skip 12s scam dialog) · \`B2\` (Android simplified start) · \`E2\` (Desktop \`hide_cm\`) · \`P1\` (Windows auto privacy black-screen + local input lock) · \`P2\` (default post-session & drop zero-flash lock) · \`P3\` (Android auto-lock on disconnect) · \`P4\` (Android Shizuku display power-off + dim fallback) · \`P5\` (Windows integrated \`scrcpy\` USB privacy console)"
+            echo "### 中文说明"
+            echo "- **源码基线**：\`${{ needs.resolve.outputs.checkout_repo }}@${{ needs.resolve.outputs.checkout_ref }}\`（上游基线版本 \`${{ needs.resolve.outputs.app_version }}\`）"
+            echo "- **本版定制功能（Patches）**："
+            echo "  - \`B1\`：移除 Android 端 12 秒防诈骗倒计时弹窗"
+            echo "  - \`B2\`：精简 Android 端服务启动引导弹窗"
+            echo "  - \`E2\`：解锁 Desktop 桌面端开源自建服务器下的 \`hide_cm\`（隐藏连接管理窗口）"
+            echo "  - \`P1\`：Windows 远控解锁后自动开启防偷窥隐私黑屏（\`WDA_EXCLUDEFROMCAPTURE\`）+ 底层屏蔽物理键鼠"
+            echo "  - \`P2\`：全平台默认开启断开自动锁屏（含断网/合盖异常断开），Windows 端采用零闪屏锁屏时序"
+            echo "  - \`P3\`：Android 远控断开后自动调用系统无障碍接口锁屏熄屏（\`GLOBAL_ACTION_LOCK_SCREEN\`）"
+            echo "  - \`P4\`：Android 端内置 Shizuku 真物理熄屏（兼容 Android 9–15+）+ 免权限 \`0.4%\` 极暗背光防偷窥兜底"
+            echo "  - \`P5\`：Windows 首页原生集成「USB 手机熄屏」控制台（官方 \`scrcpy -Sw\` 一键下载与熄屏操控 + 一键 ADB 永久录屏授权 / 激活 Shizuku）"
             if [ "${{ needs.resolve.outputs.allow_https_21114 }}" = "true" ]; then
-              echo "- **Optional Patch**: \`E4\` (\`:21114\` HTTPS API port preserved)"
+              echo "  - \`E4\`（可选已开启）：允许 HTTPS API Server 保留 \`:21114\` 端口"
             fi
             echo ""
-            echo "### SHA-256 Checksums"
+            echo "---"
+            echo ""
+            echo "### English Notes"
+            echo "- **Source**: \`${{ needs.resolve.outputs.checkout_repo }}@${{ needs.resolve.outputs.checkout_ref }}\` (upstream base version \`${{ needs.resolve.outputs.app_version }}\`)"
+            echo "- **Included Patches**:"
+            echo "  - \`B1\`: Remove Android 12s Scam Warning Dialog countdown"
+            echo "  - \`B2\`: Simplify Android service startup dialogs"
+            echo "  - \`E2\`: Unlock Desktop \`hide_cm\` (Hide connection management window) for self-hosted OSS servers"
+            echo "  - \`P1\`: Windows auto privacy black-screen (\`WDA_EXCLUDEFROMCAPTURE\`) + local keyboard/mouse lock once unlocked"
+            echo "  - \`P2\`: Default-enable \`Lock after session end\` (including abrupt network drops) with zero-flash Windows lock order"
+            echo "  - \`P3\`: Android auto-lock screen on disconnect via \`GLOBAL_ACTION_LOCK_SCREEN\` (API 28+)"
+            echo "  - \`P4\`: Android Shizuku true physical screen-off (Android 9–15+) with automatic ultra-dim (\`0.4%\`) anti-peeking fallback"
+            echo "  - \`P5\`: Windows integrated USB Android privacy console (\`scrcpy -Sw\` auto-download & launch + 1-click ADB \`PROJECT_MEDIA\` grant / Shizuku activator)"
+            if [ "${{ needs.resolve.outputs.allow_https_21114 }}" = "true" ]; then
+              echo "  - \`E4\` (optional enabled): Preserve explicit \`:21114\` port on HTTPS API URLs"
+            fi
+            echo ""
+            echo "---"
+            echo ""
+            echo "### 文件校验 / SHA-256 Checksums"
             echo '```text'
             (cd dist && sha256sum *)
             echo '```'
