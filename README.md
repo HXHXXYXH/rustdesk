@@ -1,11 +1,102 @@
-# RustDesk 多场景自建定制版（防偷窥隐私黑屏 + 自动锁屏）& 全链路系统部署教程
+<p align="center">
+  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop" width="320"><br>
+  <strong>RustDesk 多场景自建定制版（防偷窥隐私黑屏 + 自动锁屏）& 全链路系统部署教程</strong><br><br>
+  <a href="../../releases/latest"><strong>📦 直接下载最新版 (Releases)</strong></a> •
+  <a href="#-快速开始3-种上手方案"><strong>⚡ 一键部署 / AI 部署</strong></a> •
+  <a href="#1-原理解析与本-fork-源码改动清单">🔧 定制补丁 (B1–P5)</a> •
+  <a href="#2-整套系统从-0-到-1-完整部署教程">📖 全流程教程</a> •
+  <a href="docs/README-ZH.md">原版中文 README</a>
+</p>
 
-> 本仓库 Fork 自开源项目 [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)（遵循 AGPL-3.0 协议），面向 **外出移动办公、异地远程公司/家中电脑、高校校园网长期异地使用，以及家庭私有云（NAS）运维** 等多种长期无人值守场景，提供**轻量化源码定制（含自动隐私黑屏锁物理键鼠 & 断开自动锁屏）、GitHub Actions 自动云端 Build、自建加密中继服务器、Split Tunnel 分流安全回连、防失联多保险机制，以及 NAS 单卷零额外存储多用户共享**的完整落地方案。
+> 本仓库 Fork 自开源项目 [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)（遵循 AGPL-3.0 协议），面向 **外出移动办公、异地远程公司/家中电脑、高校校园网长期异地使用，以及家庭私有云（NAS）运维** 等多种长期无人值守场景，提供**轻量化源码定制（含自动隐私黑屏锁物理键鼠 & 断开自动锁屏）、一键服务端部署脚本、AI Agent 辅助部署方案、GitHub Actions 自动云编译、Split Tunnel 安全回连，以及 NAS 单卷零额外存储多用户共享**的完整落地方案。
 >
-> **快捷入口**：[Releases 安装包下载](../../releases) · [Actions 云端构建流水线](../../actions/workflows/custom-build.yml) · [补丁脚本 `custom/apply_patches.py`](custom/apply_patches.py) · [上游原版中文说明](docs/README-ZH.md)
+> **快捷入口**：[Releases 成品下载](../../releases) · [Actions 唯一构建流水线](../../actions/workflows/custom-build.yml) · [一键服务端部署脚本 `custom/deploy-server.sh`](custom/deploy-server.sh) · [幂等补丁脚本 `custom/apply_patches.py`](custom/apply_patches.py) · [上游官方原版文档](https://rustdesk.com/docs/zh-cn/)
 
 > [!CAUTION]
 > **合规与免责声明（Misuse Disclaimer）**：本定制版仅用于个人合法设备及**经企业 IT 明确授权的办公设备**的自建远控与学习研究，严格保留 RustDesk 原版全部防暴力破解、未认证连接上限与防远程篡改配置等核心安全机制。远程公司电脑前请务必遵守所在单位的信息安全制度；严禁将本软件用于任何未经授权的远程访问或违法用途。
+
+---
+
+## 🚀 快速开始（3 种上手方案）
+
+按你的使用需求直接对号入座——**普通使用者不需要 Fork，也不需要自己编译**：
+
+| 适用人群 | 推荐方式 | 预计耗时 |
+|---|---|---|
+| **普通使用者**（直接用成品安装包） | **方案 1**：去 [Releases](../../releases/latest) 直接下载 `.exe` / `.apk` 安装 | **2 分钟** |
+| **有 Linux VPS / 威联通 / 群晖 NAS**（快速搭自建中继） | **方案 2**：运行本仓库自带一键脚本 `custom/deploy-server.sh`（支持国内镜像源自动回退） | **3 分钟** |
+| **使用 AI 编程助手**（Antigravity / Cursor / Claude Code / Codex） | **方案 3**：复制下方 **AI 部署 Prompt**，让 AI 全自动完成服务端部署、安全加固或二次定制云编译 | **5 分钟** |
+| **开源复刻 / 只信任自编二进制** | 跳转至 [Step 1（进阶/可选）：Fork 后触发 GitHub Actions 云编译](#step-1进阶--可选fork-仓库并启用-github-actions-云编译与每周自动同步) | 25–40 分钟 |
+
+---
+
+### 方案 1：普通使用者 · 直接下载安装包（零编译）
+
+1. 打开 **[Releases 最新版页面](../../releases/latest)**（版本号遵循 `v<上游版本>-r<修订号>`，如 `v1.5.5-r1`，内附中英双语说明与 SHA-256 校验码）：
+   - **Windows 64 位**：下载 `rustdesk-*-x86_64.exe`（被控主力机请点击 **Install** 安装为 **Windows Service**，并确认 `Settings → Security → Permissions → Enable privacy mode` 为开启状态）；
+   - **Android 64 位**：下载 `rustdesk-*-arm64-v8a.apk`（支持 Android 7.0+ / `arm64-v8a`，如手机已装 Shizuku 可在 `Share screen → Permissions` 底部一键授权真物理熄屏）。
+2. 在**控制端与被控端两侧**打开 `Settings → Network → ID/Relay Server`，填入你的自建服务器 IP/域名 与 `Key`（公钥），回到首页底部亮起绿点 **Ready** 即可使用。
+
+---
+
+### 方案 2：一键部署自建中继服务器（参考原版 Server 方案，支持 NAS & Linux VPS）
+
+#### 2A. 本仓库自带一键 Docker 部署脚本（推荐 · 支持威联通 / 群晖 / Ubuntu / Debian）
+内置自动检测 QNAP `docker` 路径、自动尝试官方源与国内 Docker Mirror 加速回退、强制 `-k _` Ed25519 密钥校验、自动 `chmod 600` 收紧私钥权限，并在结束时直接打印公钥 `Key`：
+
+```sh
+# 方式一：已克隆本仓库后直接运行
+sh custom/deploy-server.sh
+
+# 方式二：Linux VPS / NAS 终端单行远程一键部署（可先下载审阅再执行）
+curl -fsSL https://raw.githubusercontent.com/HXHXXYXH/rustdesk/master/custom/deploy-server.sh -o deploy-server.sh
+# 可选：自定义数据目录（威联通第 2 卷默认自动识别为 /share/CACHEDEV2_DATA/rustdesk，普通 Linux 默认 /opt/rustdesk-server）
+RUSTDESK_DIR=/opt/rustdesk-server sh deploy-server.sh
+```
+
+#### 2B. 参考原版官方非 Docker 一键安装（纯 Linux VPS，无 Docker 环境）
+如需在标准 Debian / Ubuntu / CentOS 云服务器上以原生 `systemd` 服务部署开源 `rustdesk-server`（非容器），可参考 [RustDesk 官方自建文档](https://rustdesk.com/docs/zh-cn/self-host/rustdesk-server-oss/install/) 执行官方社区一键脚本：
+
+```sh
+wget https://raw.githubusercontent.com/techahold/rustdeskinstall/master/install.sh
+chmod +x install.sh
+./install.sh
+```
+
+---
+
+### 方案 3：🤖 AI Agent 辅助一键部署（Antigravity / Cursor / Claude Code / Codex）
+
+如果你正在使用带终端与文件能力的 AI Agent，只需先克隆或把本仓库链接喂给 AI，**直接复制以下对应 Prompt 即可让 AI 全程代劳**：
+
+#### 场景 3A：让 AI 帮你从零部署整套自建远控（NAS / VPS + WireGuard + 客户端加固）
+```text
+请先阅读仓库 https://github.com/HXHXXYXH/rustdesk 的 README.md 与 custom/deploy-server.sh。
+我的环境与需求如下：
+- 服务端设备：【填写：如 QNAP NAS / 群晖 / Ubuntu VPS，架构 x86_64 或 arm64】
+- 是否有公网 IP：【填写：有家宽公网 IP / 无公网 IP / 有云服务器公网 IP】
+- 使用场景：【填写：外出出差 / 远程公司电脑 / 校园网异地 / 家庭 NAS】
+- 被控设备：【填写：Windows 台式机 + Android 手机】
+
+请帮我完成：
+1. 生成或执行 custom/deploy-server.sh 部署强制 -k _ 加密的 hbbs + hbbr 服务端，校验 21115-21119 端口连通并收紧 id_ed25519 为 600 权限；
+2. 设计最小暴露面回连方案（优先 WireGuard Split Tunnel 仅开放 1 个高位 UDP 端口，不耽误校内网/公司内网）；
+3. 给出我个人实机专属的本地操作手册（客户端填写参数、零短信强认证、P1-P5 防偷窥黑屏与自动锁屏验收清单）。
+注意：严禁把我的任何真实域名、IP、密码、私钥或 Token 写入公开 Git 仓库。
+```
+
+#### 场景 3B：让 AI 帮你二次定制 RustDesk 源码并触发云端编译出包
+```text
+请先阅读本仓库的 custom/apply_patches.py、custom/resolve_upstream.py 和 .github/workflows/custom-build.yml。
+我想在我自己 Fork 的仓库里做以下定制修改：【填写你想新增/调整的功能，例如是否开启 E4 或调整默认设置】。
+请帮我：
+1. 以幂等补丁形式更新 custom/apply_patches.py（不直接修改子模块 libs/hbb_common，确保每周日 Auto Sync 兼容）；
+2. 本地执行两遍 custom/apply_patches.py 验证幂等性，并做敏感词脱敏审计；
+3. 指导我或协助我通过单仓库最小权限 Fine-grained Token 推送并触发 custom-build.yml 云端构建，产出 v<上游版本>-r<N> 的双端 Releases 安装包。
+```
+
+> [!TIP]
+> **AI 辅助部署 3 条安全红线**：① 临时给 AI 的 SSH 账号或 GitHub Fine-grained Token 仅开最小范围，任务结束立即关 SSH / 撤销 Token；② 严禁把真实 DDNS 域名、服务器私钥 `id_ed25519` 或密码提交进公开 Fork；③ 尽量把远控端口藏在 WireGuard 隧道内，若需开放公网中继则必须同时启用 20 位固定强密码 + ID 白名单 + 离线 2FA。
 
 ---
 
@@ -100,23 +191,28 @@ flowchart TD
 
 ## 2. 整套系统从 0 到 1 完整部署教程
 
-### Step 1：Fork 仓库、启用 GitHub Actions 云编译与每周自动同步
+### Step 1（进阶 / 可选）：Fork 仓库并启用 GitHub Actions 云编译与每周自动同步
 
-官方 `.github/workflows/flutter-build.yml` 每次会编译 15+ 个平台并强依赖官方私有签名 Secrets，在个人 Fork 上直接运行会失败。本仓库已停用上游多余 CI 的自动触发，并新增专属流水线 [`.github/workflows/custom-build.yml`](.github/workflows/custom-build.yml)：
+> **普通使用者可直接跳过本步**，直接从 [Releases](../../releases/latest) 下载现成安装包。如果你希望完全自己从源码编译，或想在自己的账号下按周自动追踪上游新版，按以下流程操作即可。
 
-- **零本地编译环境**：100% 跑在 GitHub 云端 Runner（Ubuntu + Windows Server），**只打包你需要的 2 个产物**：
-  - **Android `arm64-v8a` APK**（现代安卓手机通用 64 位包）
-  - **Windows `x86_64` EXE**（便携/安装一体 64 位包）
-- **每周日自动同步上游新版**：每周日 UTC `02:00`（北京时间 `10:00`）自动检测 `rustdesk/rustdesk` 最新 Release → 动态解析上游依赖版本（[custom/resolve_upstream.py](custom/resolve_upstream.py)）→ 执行幂等补丁校验 → 自动编译并发布到你的 **Releases**；若未来上游改版导致 Patch 冲突，15 秒内快速报错并自动创建一条 **Issue** 提醒更新补丁。
+官方 `.github/workflows/flutter-build.yml` 每次会编译 15+ 个平台并强依赖官方私有签名 Secrets，在个人 Fork 上直接运行会失败。本仓库已**彻底清理 `.github/workflows/` 下全部 11 条上游冗余工作流**（仅将版本参考文件归档至 `.github/upstream-workflow-refs/`），只保留唯一的专属流水线 [`.github/workflows/custom-build.yml`](.github/workflows/custom-build.yml)：
+
+- **零本地编译环境**：100% 跑在 GitHub 云端 Runner（Ubuntu + Windows Server），**只打包你需要的 2 个产物**（内置 Google Maven Central Mirror 防 Android Gradle `HTTP 429` 限流与依赖缓存）：
+  - **Android `arm64-v8a` APK**：`rustdesk-<上游版本>-r<N>-arm64-v8a.apk`
+  - **Windows `x86_64` EXE**：`rustdesk-<上游版本>-r<N>-x86_64.exe`
+- **规范版本号与双语 Release Notes**：采用 **`v<上游版本>-r<N>`** 修订号自动递增规范（如 `v1.5.5-r1`、`v1.5.5-r2`），保留历史版本随时可回滚，自动生成「中文在前 + English Notes + SHA-256 校验码」发布说明。
+- **每周日自动同步上游新版（Auto Sync）**：每周日 UTC `02:00`（北京时间 `10:00`）自动检测 `rustdesk/rustdesk` 最新正式 Release → 动态解析上游依赖版本（[custom/resolve_upstream.py](custom/resolve_upstream.py)）→ 执行幂等补丁校验 → 自动编译并发布新版本至你的 **Releases**；若未来上游改版导致 Patch 冲突，15 秒内快速报错并自动创建一条 **Issue** 提醒更新补丁。
 
 #### 操作步骤
 1. **Fork 本仓库**到你自己的 GitHub 账号下；
 2. 打开你 Fork 仓库的 **Actions** 标签页，若提示 *"Workflows aren't being run on this forked repository"*，点击绿色按钮 **I understand my workflows, go ahead and enable them**；
-3. 手动触发首次构建：左侧点 **Custom Build (Android arm64-v8a & Windows x64 + Auto Sync)** → 右侧点 **Run workflow**：
+3. 手动触发首次构建：左侧点唯一的 **Custom Build (Android arm64-v8a & Windows x64 + Auto Sync)** → 右侧点 **Run workflow**：
    - `source`：选 `fork_master`（编译当前仓库源码）或 `upstream_release`（实时拉取上游最新 Release 并打补丁）
    - `build_android`：`true` / `build_windows`：`true`
    - `allow_https_21114`：默认 `false`
-4. 等待约 **25–40 分钟** 编译完成后，前往仓库 **Releases** 页面下载 `.apk` 和 `.exe`。
+   - `revision`：留空自动递增（`r1`、`r2`…）；若只需定向更新某个已有修订号（如 `v1.5.5-r1`），填数字 `1` 即可
+4. 等待约 **25–45 分钟** 编译完成后，前往仓库 **Releases** 页面下载 `.apk` 和 `.exe`。
+   *(如需在本地或自建构建机加速编译，可参考原版 [docs/README-ZH.md](docs/README-ZH.md) 的本地/Docker 构建说明，或为个人私有/仅手动触发的工作流挂载 GitHub Self-hosted Runner。)*
 
 > [!TIP]
 > **如需通过本地 Git Push 推送你的自定义修改（最小权限原则）**：前往 GitHub `Settings → Developer settings → Personal access tokens → Fine-grained tokens` 生成限时（如 7 天）Token，**Repository access 务必只勾选当前单仓库**，仅授予 `Actions` / `Contents` / `Workflows` 三项 `Read and write`。Push 完成后即可**立即 Revoke（撤销）**——后续每周定时自动构建仅使用仓库内置的 `GITHUB_TOKEN`，不需要常驻任何 PAT。
